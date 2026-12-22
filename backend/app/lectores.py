@@ -5,8 +5,8 @@ con tres columnas: fecha (datetime), descripcion (texto) y monto (entero en peso
 Convención de signo: positivo = entra dinero, negativo = sale dinero.
 """
 
-from pathlib import Path
 import unicodedata
+from pathlib import Path
 
 import pandas as pd
 
@@ -45,7 +45,7 @@ def normalizar_monto(valor):
     if valor is None or pd.isna(valor):
         return 0
     if isinstance(valor, (int, float)):
-        return int(round(valor))
+        return round(valor)
 
     texto = str(valor).strip().replace("$", "").replace(" ", "")
     if texto == "":
@@ -60,7 +60,7 @@ def normalizar_monto(valor):
         texto = texto[1:]
 
     texto = texto.replace(".", "").replace(",", ".")
-    numero = int(round(float(texto)))
+    numero = round(float(texto))
     return -numero if negativo else numero
 
 
