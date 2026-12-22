@@ -44,6 +44,13 @@ const COLUMNAS = {
     { clave: "monto_libro", titulo: "Monto libro", tipo: "monto" },
     { clave: "diferencia", titulo: "Diferencia", tipo: "monto" },
   ],
+  agrupaciones: [
+    { clave: "grupo", titulo: "Grupo", tipo: "grupo" },
+    { clave: "origen", titulo: "Origen" },
+    { clave: "fecha", titulo: "Fecha", tipo: "fecha" },
+    { clave: "descripcion", titulo: "Descripción" },
+    { clave: "monto", titulo: "Monto", tipo: "monto" },
+  ],
 };
 
 const EXPLICACIONES = {
@@ -51,6 +58,7 @@ const EXPLICACIONES = {
   solo_banco: "Están en la cartola pero no en el libro: comisiones, intereses o pagos sin identificar. Hay que registrarlos en la contabilidad.",
   solo_libro: "Están en el libro pero el banco aún no los muestra: cheques no cobrados o depósitos en tránsito. Suelen aparecer el mes siguiente.",
   sugerencias: "Pendientes con montos parecidos y fechas cercanas. Pueden ser errores de digitación: compáralos con el respaldo antes de corregir.",
+  agrupaciones: "Un movimiento que suma exactamente lo mismo que 2 o 3 del otro lado, por ejemplo un depósito que paga varias facturas. Siguen pendientes hasta que confirmes que corresponden.",
 };
 
 // ---------- Formato chileno ----------
@@ -77,6 +85,8 @@ function fechaLarga(textoIso) {
   const [anio, mes, dia] = textoIso.split("-").map(Number);
   return formatoFechaLarga.format(new Date(anio, mes - 1, dia));
 }
+
+const formatoLista = new Intl.ListFormat("es", { type: "conjunction" });
 
 function plural(cantidad, singular, varios) {
   return `${cantidad} ${cantidad === 1 ? singular : varios}`;
@@ -304,26 +314,48 @@ function mostrarConteo(datos) {
   document.getElementById("cifra-banco").textContent = r.solo_banco;
   document.getElementById("cifra-libro").textContent = r.solo_libro;
   const revisar = document.getElementById("cifra-revisar");
-  revisar.textContent = r.sugerencias;
-  revisar.classList.toggle("con-datos", r.sugerencias > 0);
+  const porRevisar = r.sugerencias + r.agrupaciones;
+  revisar.textContent = porRevisar;
+  revisar.classList.toggle("con-datos", porRevisar > 0);
 }
 
-function mostrarSugerencias(sugerencias) {
+// Filas de agrupaciones -> [{ total, partes }], en el orden en que llegan.
+function juntarAgrupaciones(filas) {
+  const grupos = new Map();
+  for (const fila of filas) {
+    if (!grupos.has(fila.grupo)) grupos.set(fila.grupo, { total: fila, partes: [] });
+    else grupos.get(fila.grupo).partes.push(fila);
+  }
+  return [...grupos.values()];
+}
+
+function mostrarSugerencias(sugerencias, agrupaciones) {
   const caja = document.getElementById("sugerencias");
   caja.replaceChildren();
-  if (sugerencias.length === 0) {
+  const grupos = juntarAgrupaciones(agrupaciones);
+  if (sugerencias.length === 0 && grupos.length === 0) {
     caja.hidden = true;
     return;
   }
+  const partesTitulo = [];
+  if (sugerencias.length) partesTitulo.push(plural(sugerencias.length, "posible error de digitación", "posibles errores de digitación"));
+  if (grupos.length) partesTitulo.push(plural(grupos.length, "posible agrupación", "posibles agrupaciones"));
   const titulo = document.createElement("strong");
-  titulo.textContent = sugerencias.length === 1
-    ? "Revisa un posible error de digitación"
-    : `Revisa ${sugerencias.length} posibles errores de digitación`;
+  titulo.textContent = `Revisa ${formatoLista.format(partesTitulo)}`;
   caja.appendChild(titulo);
   for (const s of sugerencias) {
     const tipo = s.monto_banco < 0 ? "un pago" : "un ingreso";
     const linea = document.createElement("p");
     linea.textContent = `El ${fechaLarga(s.fecha_banco)} el banco registra ${tipo} de ${pesos(Math.abs(s.monto_banco))} y el libro de ${pesos(Math.abs(s.monto_libro))}. La diferencia es de ${pesos(Math.abs(s.diferencia))}.`;
+    caja.appendChild(linea);
+  }
+  for (const { total, partes } of grupos) {
+    const tipo = total.monto < 0 ? "un pago" : "un ingreso";
+    const lado = total.origen === "Banco" ? "el banco" : "el libro";
+    const otroLado = total.origen === "Banco" ? "del libro" : "del banco";
+    const detalle = formatoLista.format(partes.map((p) => `${p.descripcion} (${pesos(Math.abs(p.monto))})`));
+    const linea = document.createElement("p");
+    linea.textContent = `El ${fechaLarga(total.fecha)} ${lado} registra ${tipo} de ${pesos(Math.abs(total.monto))}, que es la suma de ${plural(partes.length, "movimiento", "movimientos")} ${otroLado}: ${detalle}.`;
     caja.appendChild(linea);
   }
   caja.hidden = false;
@@ -333,12 +365,14 @@ function mostrarResultado(datos) {
   document.getElementById("periodo").textContent = periodo(datos);
   mostrarEstado(datos);
   mostrarConteo(datos);
-  mostrarSugerencias(datos.sugerencias);
+  mostrarSugerencias(datos.sugerencias, datos.agrupaciones);
 
   for (const nombre of Object.keys(COLUMNAS)) {
     const cuenta = document.getElementById(`cuenta-${nombre}`);
-    cuenta.textContent = datos[nombre].length;
-    cuenta.classList.toggle("con-datos", datos[nombre].length > 0);
+    // En agrupaciones cada grupo ocupa varias filas: se cuentan grupos, no filas.
+    const cantidad = nombre === "agrupaciones" ? datos.resumen.agrupaciones : datos[nombre].length;
+    cuenta.textContent = cantidad;
+    cuenta.classList.toggle("con-datos", cantidad > 0);
   }
 
   buscador.value = "";
@@ -419,8 +453,11 @@ function dibujarTabla() {
     fila.appendChild(celda);
     cuerpo.appendChild(fila);
   }
+  let grupoAnterior = null;
   for (const datosFila of filas) {
     const fila = document.createElement("tr");
+    const nuevoGrupo = datosFila.grupo !== undefined && datosFila.grupo !== grupoAnterior;
+    if (nuevoGrupo && grupoAnterior !== null) fila.classList.add("inicio-grupo");
     for (const columna of columnas) {
       const valor = datosFila[columna.clave];
       let celda;
@@ -430,12 +467,15 @@ function dibujarTabla() {
         celda = crearCelda("td", pesos(valor), valor < 0 ? "num negativo" : "num");
       } else if (columna.tipo === "desfase") {
         celda = celdaDesfase(valor);
+      } else if (columna.tipo === "grupo") {
+        celda = crearCelda("td", nuevoGrupo ? `Grupo ${valor}` : "", "grupo");
       } else {
         celda = crearCelda("td", valor);
       }
       if (columna.separador) celda.classList.add("separador");
       fila.appendChild(celda);
     }
+    grupoAnterior = datosFila.grupo ?? null;
     cuerpo.appendChild(fila);
   }
   document.getElementById("tabla").replaceChildren(encabezado, cuerpo);
