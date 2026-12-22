@@ -3,15 +3,37 @@
 Cruza los movimientos de la cartola del banco con los del libro contable.
 Dos movimientos se concilian cuando tienen el mismo monto y sus fechas están
 a lo más a `tolerancia_dias` de distancia. Cada movimiento se usa una sola vez.
+Si varios pares empatan en días, gana el de glosas más parecidas.
 
 Además, entre los movimientos que quedan pendientes, sugiere pares con montos
 parecidos (posibles errores de digitación) para que una persona los revise.
 """
 
+import re
+
 import pandas as pd
+
+from app.lectores import _limpiar_nombre
 
 TOLERANCIA_DIAS = 3
 MARGEN_SUGERENCIA = 0.10  # 10 % de diferencia como máximo
+
+# Palabras que aparecen en muchas glosas y no ayudan a distinguir un movimiento de otro.
+PALABRAS_GENERICAS = {
+    "transf", "transferencia", "pago", "abono", "cargo", "deposito",
+    "del", "las", "los", "por", "para", "con", "linea", "cuenta",
+}
+
+
+def _palabras(texto):
+    """'TRANSF A JUAN PÉREZ' -> {'juan', 'perez'}: palabras útiles, sin tildes ni mayúsculas."""
+    palabras = re.findall(r"[a-z0-9]+", _limpiar_nombre(texto))
+    return {p for p in palabras if len(p) >= 3 and p not in PALABRAS_GENERICAS}
+
+
+def _parecido(descripcion_banco, descripcion_libro):
+    """Cantidad de palabras útiles que comparten dos glosas."""
+    return len(_palabras(descripcion_banco) & _palabras(descripcion_libro))
 
 
 def _emparejar(pares, usados_banco, usados_libro):
@@ -73,7 +95,17 @@ def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
     )
     pares["dias"] = (pares["fecha_banco"] - pares["fecha_libro"]).abs().dt.days
     pares = pares[pares["dias"] <= tolerancia_dias]
-    pares = pares.sort_values(["dias", "index_banco", "index_libro"])
+    # La fecha manda; la descripción solo desempata entre pares con los mismos días.
+    pares = pares.assign(parecido=[
+        _parecido(banco_desc, libro_desc)
+        for banco_desc, libro_desc in zip(
+            pares["descripcion_banco"], pares["descripcion_libro"], strict=True
+        )
+    ])
+    pares = pares.sort_values(
+        ["dias", "parecido", "index_banco", "index_libro"],
+        ascending=[True, False, True, True],
+    )
 
     usados_banco = set()
     usados_libro = set()

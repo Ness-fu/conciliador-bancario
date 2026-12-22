@@ -32,13 +32,13 @@ flowchart LR
 ```
 
 1. `lectores.py` convierte cualquier formato de entrada a una tabla única: `fecha`, `descripcion`, `monto`.
-2. `conciliador.py` junta los movimientos con el mismo monto (como un `JOIN` de SQL), descarta los que están a más días que la tolerancia y elige cada par una sola vez, empezando por los más cercanos en fecha (algoritmo *greedy*).
+2. `conciliador.py` junta los movimientos con el mismo monto (como un `JOIN` de SQL), descarta los que están a más días que la tolerancia y elige cada par una sola vez, empezando por los más cercanos en fecha (algoritmo *greedy*). Si dos pares empatan en días, gana el de glosas con más palabras en común (por ejemplo, "perez" en `TRANSF A JUAN PEREZ` y `Remuneración J. Pérez`), así el resultado no depende del orden de las filas.
 3. Con los pendientes, busca pares de montos parecidos para revisión humana.
 4. `main.py` expone todo como API REST y sirve la interfaz web; `exportar.py` arma el JSON y el Excel.
 
 ## Tecnologías
 
-**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (37 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
+**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (40 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
 
 ## Ejecutarlo en local
 
@@ -118,7 +118,6 @@ Los datos de `datos_ejemplo/` (19 movimientos en el banco y 18 en el libro) incl
 ## Limitaciones y próximos pasos
 
 - No concilia **uno a varios** (por ejemplo, un depósito que corresponde a dos facturas).
-- No usa la descripción para desempatar entre montos iguales.
 - El emparejamiento greedy acierta en los casos habituales, pero no garantiza la solución óptima en todos los casos.
 
 ## Datos y créditos
