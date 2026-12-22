@@ -53,12 +53,22 @@ async def _leer_subida(archivo: UploadFile, quien: str):
     return movimientos
 
 
-async def _conciliar_subidas(banco: UploadFile, libro: UploadFile, tolerancia_dias: int):
+def _conciliar_validando(banco, libro, tolerancia_dias, confirmadas):
+    """Concilia con las agrupaciones confirmadas ('b16+l14+l15,b3+l2+l4'). Clave inválida -> 422."""
+    claves = [clave.strip() for clave in confirmadas.split(",") if clave.strip()]
+    try:
+        return conciliar(banco, libro, tolerancia_dias, claves)
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+
+
+async def _conciliar_subidas(banco: UploadFile, libro: UploadFile, tolerancia_dias: int,
+                             confirmadas: str):
     if not 0 <= tolerancia_dias <= TOLERANCIA_MAXIMA:
         raise HTTPException(422, f"La tolerancia debe estar entre 0 y {TOLERANCIA_MAXIMA} días.")
     movimientos_banco = await _leer_subida(banco, "la cartola")
     movimientos_libro = await _leer_subida(libro, "el libro contable")
-    return conciliar(movimientos_banco, movimientos_libro, tolerancia_dias)
+    return _conciliar_validando(movimientos_banco, movimientos_libro, tolerancia_dias, confirmadas)
 
 
 @app.get("/api/salud")
@@ -66,10 +76,10 @@ def salud():
     return {"estado": "ok"}
 
 
-def _conciliar_ejemplo(tolerancia_dias):
+def _conciliar_ejemplo(tolerancia_dias, confirmadas):
     banco = leer_movimientos(CARPETA_EJEMPLOS / "cartola_banco_octubre.csv")
     libro = leer_movimientos(CARPETA_EJEMPLOS / "libro_contable_octubre.csv")
-    return conciliar(banco, libro, tolerancia_dias)
+    return _conciliar_validando(banco, libro, tolerancia_dias, confirmadas)
 
 
 def _respuesta_excel(resultado):
@@ -81,13 +91,19 @@ def _respuesta_excel(resultado):
 
 
 @app.get("/api/ejemplo")
-def ejemplo(tolerancia_dias: int = Query(TOLERANCIA_DIAS, ge=0, le=TOLERANCIA_MAXIMA)):
-    return resultado_a_json(_conciliar_ejemplo(tolerancia_dias))
+def ejemplo(
+    tolerancia_dias: int = Query(TOLERANCIA_DIAS, ge=0, le=TOLERANCIA_MAXIMA),
+    confirmadas: str = Query("", description="Claves de agrupaciones confirmadas, separadas por coma"),
+):
+    return resultado_a_json(_conciliar_ejemplo(tolerancia_dias, confirmadas))
 
 
 @app.get("/api/ejemplo/excel")
-def ejemplo_excel(tolerancia_dias: int = Query(TOLERANCIA_DIAS, ge=0, le=TOLERANCIA_MAXIMA)):
-    return _respuesta_excel(_conciliar_ejemplo(tolerancia_dias))
+def ejemplo_excel(
+    tolerancia_dias: int = Query(TOLERANCIA_DIAS, ge=0, le=TOLERANCIA_MAXIMA),
+    confirmadas: str = Query(""),
+):
+    return _respuesta_excel(_conciliar_ejemplo(tolerancia_dias, confirmadas))
 
 
 @app.post("/api/conciliar")
@@ -95,8 +111,9 @@ async def conciliar_archivos(
     banco: UploadFile = File(..., description="Cartola del banco (.csv o .xlsx)"),
     libro: UploadFile = File(..., description="Libro contable (.csv o .xlsx)"),
     tolerancia_dias: int = Form(TOLERANCIA_DIAS),
+    confirmadas: str = Form("", description="Claves de agrupaciones confirmadas, separadas por coma"),
 ):
-    resultado = await _conciliar_subidas(banco, libro, tolerancia_dias)
+    resultado = await _conciliar_subidas(banco, libro, tolerancia_dias, confirmadas)
     return resultado_a_json(resultado)
 
 
@@ -105,8 +122,9 @@ async def conciliar_a_excel(
     banco: UploadFile = File(...),
     libro: UploadFile = File(...),
     tolerancia_dias: int = Form(TOLERANCIA_DIAS),
+    confirmadas: str = Form(""),
 ):
-    resultado = await _conciliar_subidas(banco, libro, tolerancia_dias)
+    resultado = await _conciliar_subidas(banco, libro, tolerancia_dias, confirmadas)
     return _respuesta_excel(resultado)
 
 

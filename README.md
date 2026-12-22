@@ -14,7 +14,7 @@ Aplicación web que cruza la **cartola del banco** con el **libro contable** de 
 - **Concilia uno a uno** los movimientos con el mismo monto y fechas cercanas (tolerancia configurable, 3 días por defecto), aunque haya montos repetidos.
 - **Clasifica los pendientes:** lo que está solo en el banco (comisiones, intereses, pagos sin identificar) y lo que está solo en el libro (cheques no cobrados, depósitos en tránsito).
 - **Detecta posibles errores de digitación:** sugiere pares pendientes con montos parecidos (diferencia de hasta 10 %) y fechas cercanas, sin conciliarlos automáticamente.
-- **Propone agrupaciones uno a varios:** detecta un movimiento que es la suma exacta de 2 o 3 del otro lado (por ejemplo, un depósito que paga dos facturas) y lo deja para revisión.
+- **Propone agrupaciones uno a varios:** detecta un movimiento que es la suma exacta de 2 o 3 del otro lado (por ejemplo, un depósito que paga dos facturas) y lo deja para revisión. Desde la interfaz se puede **confirmar** (pasa a conciliados) o deshacer.
 - **Verifica que la conciliación cuadre:** la diferencia total entre banco y libro debe ser igual a la suma de los pendientes.
 - **Exporta a Excel** con una hoja de resumen y una hoja por cada tabla.
 
@@ -39,7 +39,7 @@ flowchart LR
 
 ## Tecnologías
 
-**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (47 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
+**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (59 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
 
 ## Ejecutarlo en local
 
@@ -84,6 +84,8 @@ docker run -p 8000:8000 conciliador
 
 Los errores de formato devuelven `422` con un mensaje claro (por ejemplo, qué columnas faltan). Los archivos de más de 5 MB devuelven `413`. Los archivos se procesan en memoria y no se guardan.
 
+Para confirmar agrupaciones, todas las rutas de conciliación aceptan `confirmadas`: las claves de las agrupaciones aprobadas, separadas por coma (por ejemplo, `b16+l14+l15` es la fila 16 del banco con las filas 14 y 15 del libro). Como el servidor no guarda estado, la interfaz las envía en cada pedido. Una clave que no cuadra o que usa movimientos ya conciliados devuelve `422`.
+
 Variables de entorno opcionales: `CONCILIADOR_MAX_MB` (tamaño máximo por archivo) y `PORT` (puerto en Docker).
 
 ## Estructura
@@ -119,7 +121,7 @@ Los datos de `datos_ejemplo/` (20 movimientos en el banco y 20 en el libro) incl
 
 ## Limitaciones y próximos pasos
 
-- Las agrupaciones uno a varios se proponen, pero todavía no se pueden confirmar desde la interfaz.
+- Las confirmaciones viven en la página: si la recargas, hay que volver a confirmar (el servidor no guarda nada, a propósito).
 - El emparejamiento greedy acierta en los casos habituales, pero no garantiza la solución óptima en todos los casos.
 
 ## Datos y créditos
