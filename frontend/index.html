@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conciliador bancario</title>
+  <meta name="description" content="Cruza la cartola del banco con el libro contable y encuentra las diferencias en segundos.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d4e89'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <header class="cabecera">
+    <div class="contenedor cabecera__fila">
+      <div class="marca">
+        <span class="marca__logo" aria-hidden="true">✓</span>
+        <span class="marca__nombre">Conciliador bancario</span>
+      </div>
+      <a class="cabecera__enlace" href="/docs" target="_blank" rel="noopener">Documentación de la API</a>
+    </div>
+  </header>
+
+  <main class="contenedor">
+    <section class="intro">
+      <h1>Cuadra el banco con tu contabilidad en segundos</h1>
+      <p>Sube la cartola del banco y el libro contable del mes. La herramienta cruza los movimientos, te muestra cuáles calzan y explica de dónde sale la diferencia.</p>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="titulo-archivos">
+      <h2 id="titulo-archivos">1. Sube tus archivos</h2>
+
+      <form id="formulario" class="formulario" novalidate>
+        <div class="archivos">
+          <label class="zona" id="zona-banco">
+            <input type="file" id="archivo-banco" name="banco" accept=".csv,.xlsx,.xls">
+            <span class="zona__titulo">Cartola del banco</span>
+            <span class="zona__nombre" id="nombre-banco">Arrastra o elige un archivo .csv o .xlsx</span>
+          </label>
+
+          <label class="zona" id="zona-libro">
+            <input type="file" id="archivo-libro" name="libro" accept=".csv,.xlsx,.xls">
+            <span class="zona__titulo">Libro contable</span>
+            <span class="zona__nombre" id="nombre-libro">Arrastra o elige un archivo .csv o .xlsx</span>
+          </label>
+        </div>
+
+        <div class="opciones">
+          <label for="tolerancia" class="opciones__etiqueta">Días de tolerancia</label>
+          <select id="tolerancia" name="tolerancia_dias">
+            <option value="0">0 días (misma fecha)</option>
+            <option value="1">1 día</option>
+            <option value="2">2 días</option>
+            <option value="3" selected>3 días (recomendado)</option>
+            <option value="5">5 días</option>
+            <option value="7">7 días</option>
+          </select>
+          <p class="opciones__ayuda">Cuánto puede tardar el banco en reflejar un movimiento, por ejemplo un cheque que se cobra días después.</p>
+        </div>
+
+        <div class="acciones">
+          <button type="submit" class="boton boton--principal" id="boton-conciliar">Conciliar</button>
+          <button type="button" class="boton boton--secundario" id="boton-ejemplo">Probar con datos de ejemplo</button>
+        </div>
+
+        <p class="nota">
+          Formato aceptado: columnas <strong>Fecha</strong>, <strong>Descripción</strong> (o Glosa) y <strong>Monto</strong>, o bien <strong>Cargos</strong> y <strong>Abonos</strong>.
+          Descarga los archivos de ejemplo:
+          <a href="/datos-ejemplo/cartola_banco_octubre.csv" download>cartola</a> ·
+          <a href="/datos-ejemplo/libro_contable_octubre.csv" download>libro contable</a>.
+          Los archivos se procesan y no se guardan en el servidor.
+        </p>
+      </form>
+
+      <div id="mensaje" class="mensaje" role="alert" hidden></div>
+    </section>
+
+    <section id="resultados" class="resultados" aria-labelledby="titulo-resultados" hidden>
+      <div class="resultados__cabecera">
+        <h2 id="titulo-resultados">2. Resultado</h2>
+        <button type="button" class="boton boton--secundario" id="boton-excel">Descargar Excel</button>
+      </div>
+
+      <div class="indicadores">
+        <article class="indicador indicador--ok">
+          <span class="indicador__etiqueta">Conciliados</span>
+          <span class="indicador__valor" id="ind-conciliados">–</span>
+          <span class="indicador__detalle" id="ind-porcentaje"></span>
+        </article>
+        <article class="indicador indicador--alerta">
+          <span class="indicador__etiqueta">Solo en banco</span>
+          <span class="indicador__valor" id="ind-banco">–</span>
+          <span class="indicador__detalle">Falta registrarlos en la contabilidad</span>
+        </article>
+        <article class="indicador indicador--alerta">
+          <span class="indicador__etiqueta">Solo en libro</span>
+          <span class="indicador__valor" id="ind-libro">–</span>
+          <span class="indicador__detalle">El banco aún no los refleja</span>
+        </article>
+        <article class="indicador">
+          <span class="indicador__etiqueta">Diferencia banco − libro</span>
+          <span class="indicador__valor" id="ind-diferencia">–</span>
+          <span class="indicador__detalle" id="ind-cuadra"></span>
+        </article>
+      </div>
+
+      <div id="sugerencias" class="aviso" hidden></div>
+
+      <div class="pestanas" role="tablist" aria-label="Tablas del resultado">
+        <button type="button" role="tab" class="pestana activa" data-tabla="conciliados" aria-selected="true">Conciliados <span class="contador" id="cont-conciliados"></span></button>
+        <button type="button" role="tab" class="pestana" data-tabla="solo_banco" aria-selected="false">Solo en banco <span class="contador" id="cont-solo_banco"></span></button>
+        <button type="button" role="tab" class="pestana" data-tabla="solo_libro" aria-selected="false">Solo en libro <span class="contador" id="cont-solo_libro"></span></button>
+        <button type="button" role="tab" class="pestana" data-tabla="sugerencias" aria-selected="false">Posibles errores <span class="contador" id="cont-sugerencias"></span></button>
+      </div>
+
+      <p class="explicacion" id="explicacion"></p>
+      <div class="tabla-contenedor">
+        <table class="tabla" id="tabla"></table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <div class="contenedor">Proyecto de portafolio · Python, FastAPI, pandas y JavaScript · Datos de ejemplo ficticios</div>
+  </footer>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

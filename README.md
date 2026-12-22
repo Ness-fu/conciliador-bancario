@@ -1,0 +1,128 @@
+# Conciliador bancario
+
+[![Tests](https://github.com/Ness-fu/conciliador-bancario/actions/workflows/tests.yml/badge.svg)](https://github.com/Ness-fu/conciliador-bancario/actions/workflows/tests.yml)
+
+Aplicación web que cruza la **cartola del banco** con el **libro contable** de una empresa, muestra qué movimientos calzan y explica de dónde sale la diferencia. Automatiza la conciliación bancaria mensual, una tarea que en muchas pymes y oficinas contables todavía se hace a mano en Excel.
+
+> **Proyecto de auto-aprendizaje.** Lo desarrollé por mi cuenta para practicar desarrollo backend con Python y FastAPI, manejo de datos con pandas, testing automatizado e integración continua. No es un producto comercial ni reemplaza el criterio de un contador.
+
+![Resultado de una conciliación](docs/captura.png)
+
+## Qué hace
+
+- **Lee CSV y Excel en formato chileno** (`1.250.000`, `02/10/2026`), con columnas `Cargos`/`Abonos` o una columna `Monto` con signo. Reconoce variantes de nombres como `Glosa`, `Detalle` o `Descripción`.
+- **Concilia uno a uno** los movimientos con el mismo monto y fechas cercanas (tolerancia configurable, 3 días por defecto), aunque haya montos repetidos.
+- **Clasifica los pendientes:** lo que está solo en el banco (comisiones, intereses, pagos sin identificar) y lo que está solo en el libro (cheques no cobrados, depósitos en tránsito).
+- **Detecta posibles errores de digitación:** sugiere pares pendientes con montos parecidos (diferencia de hasta 10 %) y fechas cercanas, sin conciliarlos automáticamente.
+- **Verifica que la conciliación cuadre:** la diferencia total entre banco y libro debe ser igual a la suma de los pendientes.
+- **Exporta a Excel** con una hoja de resumen y una hoja por cada tabla.
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    A[Cartola CSV/XLSX] --> L[lectores.py<br/>normaliza fechas y montos]
+    B[Libro CSV/XLSX] --> L
+    L --> C[conciliador.py<br/>cruce por monto + tolerancia<br/>emparejamiento 1 a 1]
+    C --> R[Conciliados]
+    C --> P[Pendientes banco / libro]
+    P --> S[Sugerencias<br/>posibles errores]
+    R & P & S --> API[FastAPI<br/>JSON y Excel]
+    API --> W[Interfaz web]
+```
+
+1. `lectores.py` convierte cualquier formato de entrada a una tabla única: `fecha`, `descripcion`, `monto`.
+2. `conciliador.py` junta los movimientos con el mismo monto (como un `JOIN` de SQL), descarta los que están a más días que la tolerancia y elige cada par una sola vez, empezando por los más cercanos en fecha (algoritmo *greedy*).
+3. Con los pendientes, busca pares de montos parecidos para revisión humana.
+4. `main.py` expone todo como API REST y sirve la interfaz web; `exportar.py` arma el JSON y el Excel.
+
+## Tecnologías
+
+**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (37 tests), GitHub Actions · **Despliegue:** Docker
+
+## Ejecutarlo en local
+
+Requiere Python 3.10 o superior.
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # En Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+uvicorn app.main:app --reload      # abre http://localhost:8000
+```
+
+En la página, el botón **Probar con datos de ejemplo** concilia los archivos de `datos_ejemplo/` sin subir nada. La documentación interactiva de la API queda en `http://localhost:8000/docs`.
+
+Otros comandos útiles:
+
+```bash
+python -m pytest            # corre los tests
+python ejecutar_ejemplo.py  # muestra la conciliación de ejemplo en la terminal
+```
+
+### Con Docker
+
+```bash
+docker build -t conciliador .
+docker run -p 8000:8000 conciliador
+```
+
+## API
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/api/salud` | Comprueba que el servidor está arriba |
+| `POST` | `/api/conciliar` | Recibe `banco`, `libro` (archivos) y `tolerancia_dias`; devuelve el resultado en JSON |
+| `POST` | `/api/conciliar/excel` | Igual, pero devuelve un archivo `.xlsx` |
+| `GET` | `/api/ejemplo` | Concilia los datos de ejemplo del repositorio |
+| `GET` | `/api/ejemplo/excel` | Lo mismo, como `.xlsx` |
+
+Los errores de formato devuelven `422` con un mensaje claro (por ejemplo, qué columnas faltan). Los archivos de más de 5 MB devuelven `413`. Los archivos se procesan en memoria y no se guardan.
+
+Variables de entorno opcionales: `CONCILIADOR_MAX_MB` (tamaño máximo por archivo) y `PORT` (puerto en Docker).
+
+## Estructura
+
+```
+conciliador-bancario/
+├── backend/
+│   ├── app/
+│   │   ├── lectores.py       # lectura y normalización de archivos
+│   │   ├── conciliador.py    # algoritmo de conciliación y sugerencias
+│   │   ├── exportar.py       # resultado a JSON y Excel
+│   │   └── main.py           # API FastAPI + archivos estáticos
+│   ├── tests/                # tests del motor y de la API
+│   └── ejecutar_ejemplo.py
+├── frontend/                 # interfaz web (HTML, CSS, JS)
+├── datos_ejemplo/            # cartola y libro ficticios de octubre 2026
+├── .github/workflows/        # CI: tests en cada push
+└── Dockerfile
+```
+
+## Ejemplo incluido
+
+Los datos de `datos_ejemplo/` (19 movimientos en el banco y 18 en el libro) incluyen a propósito los casos típicos de una conciliación real:
+
+| Resultado | Cantidad |
+| --- | --- |
+| Conciliados | 15 |
+| Solo en banco | 4 (comisión, intereses, transferencia sin identificar, error de digitación) |
+| Solo en libro | 3 (cheque no cobrado, depósito en tránsito, error de digitación) |
+| Posibles errores | 1 ($48.500 en el banco contra $45.800 en el libro) |
+| Diferencia banco − libro | −$76.540, explicada completa por los pendientes |
+
+## Limitaciones y próximos pasos
+
+- No concilia **uno a varios** (por ejemplo, un depósito que corresponde a dos facturas).
+- No usa la descripción para desempatar entre montos iguales.
+- El emparejamiento greedy acierta en los casos habituales, pero no garantiza la solución óptima en todos los casos.
+
+## Datos
+
+Todos los datos del repositorio son ficticios. No subas cartolas ni registros contables reales.
+
+---
+
+Hecho por **Sebastián Fuentes Abarca**, estudiante de Ingeniería Civil en Informática y Telecomunicaciones (UDP).
