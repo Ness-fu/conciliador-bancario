@@ -95,7 +95,7 @@ conciliador-bancario/
 │   │   └── main.py           # API FastAPI + archivos estáticos
 │   ├── tests/                # tests del motor y de la API
 │   └── ejecutar_ejemplo.py
-├── frontend/                 # interfaz web (HTML, CSS, JS)
+├── frontend/                 # interfaz web (HTML, CSS, JS y tipografías)
 ├── datos_ejemplo/            # cartola y libro ficticios de octubre 2026
 ├── .github/workflows/        # CI: tests en cada push
 └── Dockerfile
@@ -119,9 +119,11 @@ Los datos de `datos_ejemplo/` (19 movimientos en el banco y 18 en el libro) incl
 - No usa la descripción para desempatar entre montos iguales.
 - El emparejamiento greedy acierta en los casos habituales, pero no garantiza la solución óptima en todos los casos.
 
-## Datos
+## Datos y créditos
 
 Todos los datos del repositorio son ficticios. No subas cartolas ni registros contables reales.
+
+Las tipografías [Source Sans 3](https://github.com/adobe-fonts/source-sans) y [Bitter](https://github.com/solmatas/BitterPro) se distribuyen bajo la SIL Open Font License y vienen incluidas en `frontend/fonts/`, así que la página no depende de servicios externos.
 
 ---
 
