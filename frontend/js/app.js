@@ -10,9 +10,9 @@ const mensaje = document.getElementById("mensaje");
 const seccionResultados = document.getElementById("resultados");
 const buscador = document.getElementById("buscar");
 
-// Último resultado y cómo se pidió, para la tabla y la descarga en Excel.
+// Último resultado y cómo se pidió, para la tabla, la descarga en Excel y las confirmaciones.
 let ultimoResultado = null;
-let ultimaConsulta = null; // "ejemplo" o "archivos"
+let ultimaConsulta = null; // { tipo: "ejemplo" | "archivos", tolerancia, confirmadas: [claves] }
 let tablaActiva = "conciliados";
 
 const TEXTO_RANURA = "Arrastra el archivo aquí o haz clic para elegirlo";
@@ -152,26 +152,40 @@ async function leerErrorDeApi(respuesta) {
   }
 }
 
-function datosDelFormulario() {
+function datosDelFormulario(consulta) {
   const datos = new FormData();
   datos.append("banco", archivoBanco.files[0]);
   datos.append("libro", archivoLibro.files[0]);
-  datos.append("tolerancia_dias", toleranciaElegida());
+  datos.append("tolerancia_dias", consulta.tolerancia);
+  datos.append("confirmadas", consulta.confirmadas.join(","));
   return datos;
 }
 
-async function pedirResultado(peticion, tipoConsulta, boton) {
+// La API no guarda nada: cada consulta viaja completa, con las agrupaciones ya confirmadas.
+function pedir(consulta, excel) {
+  if (consulta.tipo === "ejemplo") {
+    const parametros = new URLSearchParams({ tolerancia_dias: consulta.tolerancia, confirmadas: consulta.confirmadas.join(",") });
+    return fetch(`/api/ejemplo${excel ? "/excel" : ""}?${parametros}`);
+  }
+  return fetch(excel ? "/api/conciliar/excel" : "/api/conciliar", { method: "POST", body: datosDelFormulario(consulta) });
+}
+
+function nuevaConsulta(tipo) {
+  return { tipo, tolerancia: toleranciaElegida(), confirmadas: [] };
+}
+
+async function pedirResultado(consulta, boton, desplazar = true) {
   ocultarError();
   cargando(true, boton);
   try {
-    const respuesta = await peticion();
+    const respuesta = await pedir(consulta, false);
     if (!respuesta.ok) {
       mostrarError(await leerErrorDeApi(respuesta));
       return;
     }
     ultimoResultado = await respuesta.json();
-    ultimaConsulta = tipoConsulta;
-    mostrarResultado(ultimoResultado);
+    ultimaConsulta = consulta;
+    mostrarResultado(ultimoResultado, desplazar);
   } catch {
     mostrarError("No hay conexión con el servidor. Revisa que la API esté corriendo e inténtalo de nuevo.");
   } finally {
@@ -185,24 +199,28 @@ formulario.addEventListener("submit", (evento) => {
     mostrarError("Faltan archivos: sube la cartola del banco y el libro contable.");
     return;
   }
-  pedirResultado(
-    () => fetch("/api/conciliar", { method: "POST", body: datosDelFormulario() }),
-    "archivos",
-    botonConciliar
-  );
+  pedirResultado(nuevaConsulta("archivos"), botonConciliar);
 });
 
 botonEjemplo.addEventListener("click", () => {
-  pedirResultado(() => fetch(`/api/ejemplo?tolerancia_dias=${toleranciaElegida()}`), "ejemplo", botonEjemplo);
+  pedirResultado(nuevaConsulta("ejemplo"), botonEjemplo);
 });
+
+// Confirmar o deshacer vuelve a pedir la misma consulta con la lista de claves actualizada.
+function confirmarAgrupacion(clave) {
+  pedirResultado({ ...ultimaConsulta, confirmadas: [...ultimaConsulta.confirmadas, clave] }, null, false);
+}
+
+function deshacerAgrupacion(clave) {
+  pedirResultado({ ...ultimaConsulta, confirmadas: ultimaConsulta.confirmadas.filter((c) => c !== clave) }, null, false);
+}
 
 botonExcel.addEventListener("click", async () => {
   if (!ultimaConsulta) return;
   botonExcel.disabled = true;
   try {
-    const respuesta = ultimaConsulta === "ejemplo"
-      ? await fetch(`/api/ejemplo/excel?tolerancia_dias=${toleranciaElegida()}`)
-      : await fetch("/api/conciliar/excel", { method: "POST", body: datosDelFormulario() });
+    // Se usa la consulta que está en pantalla, aunque después se haya movido la tolerancia.
+    const respuesta = await pedir(ultimaConsulta, true);
     if (!respuesta.ok) {
       mostrarError(await leerErrorDeApi(respuesta));
       return;
@@ -302,15 +320,17 @@ function dibujarRayas(idContenedor, conciliados, pendientes, nombre) {
 
 function mostrarConteo(datos) {
   const r = datos.resumen;
-  const porcentajeLibro = r.movimientos_libro ? Math.round((1000 * r.conciliados) / r.movimientos_libro) / 10 : 0;
+  // Una agrupación confirmada concilia 1 movimiento de un lado con varios del otro:
+  // por eso cada lado tiene su propio conteo.
+  const porcentajeLibro = r.movimientos_libro ? Math.round((1000 * r.conciliados_libro) / r.movimientos_libro) / 10 : 0;
   document.getElementById("conteo-banco-texto").textContent =
-    `${r.conciliados} de ${r.movimientos_banco} (${r.porcentaje_conciliado.toLocaleString("es-CL")} %)`;
+    `${r.conciliados_banco} de ${r.movimientos_banco} (${r.porcentaje_conciliado.toLocaleString("es-CL")} %)`;
   document.getElementById("conteo-libro-texto").textContent =
-    `${r.conciliados} de ${r.movimientos_libro} (${porcentajeLibro.toLocaleString("es-CL")} %)`;
-  dibujarRayas("rayas-banco", r.conciliados, r.solo_banco, "Banco");
-  dibujarRayas("rayas-libro", r.conciliados, r.solo_libro, "Libro");
+    `${r.conciliados_libro} de ${r.movimientos_libro} (${porcentajeLibro.toLocaleString("es-CL")} %)`;
+  dibujarRayas("rayas-banco", r.conciliados_banco, r.solo_banco, "Banco");
+  dibujarRayas("rayas-libro", r.conciliados_libro, r.solo_libro, "Libro");
 
-  document.getElementById("cifra-conciliados").textContent = r.conciliados;
+  document.getElementById("cifra-conciliados").textContent = r.conciliados + r.agrupaciones_confirmadas;
   document.getElementById("cifra-banco").textContent = r.solo_banco;
   document.getElementById("cifra-libro").textContent = r.solo_libro;
   const revisar = document.getElementById("cifra-revisar");
@@ -358,10 +378,15 @@ function mostrarSugerencias(sugerencias, agrupaciones) {
     linea.textContent = `El ${fechaLarga(total.fecha)} ${lado} registra ${tipo} de ${pesos(Math.abs(total.monto))}, que es la suma de ${plural(partes.length, "movimiento", "movimientos")} ${otroLado}: ${detalle}.`;
     caja.appendChild(linea);
   }
+  if (grupos.length) {
+    const nota = document.createElement("p");
+    nota.textContent = "Si corresponden, confírmalas en la pestaña Agrupaciones y pasarán a conciliados.";
+    caja.appendChild(nota);
+  }
   caja.hidden = false;
 }
 
-function mostrarResultado(datos) {
+function mostrarResultado(datos, desplazar = true) {
   document.getElementById("periodo").textContent = periodo(datos);
   mostrarEstado(datos);
   mostrarConteo(datos);
@@ -370,13 +395,16 @@ function mostrarResultado(datos) {
   for (const nombre of Object.keys(COLUMNAS)) {
     const cuenta = document.getElementById(`cuenta-${nombre}`);
     // En agrupaciones cada grupo ocupa varias filas: se cuentan grupos, no filas.
-    const cantidad = nombre === "agrupaciones" ? datos.resumen.agrupaciones : datos[nombre].length;
+    const cantidad = nombre === "agrupaciones" ? datos.resumen.agrupaciones
+      : nombre === "conciliados" ? datos.resumen.conciliados + datos.resumen.agrupaciones_confirmadas
+      : datos[nombre].length;
     cuenta.textContent = cantidad;
     cuenta.classList.toggle("con-datos", cantidad > 0);
   }
 
-  buscador.value = "";
+  if (desplazar) buscador.value = "";
   cambiarTabla(tablaActiva);
+  if (!desplazar) return; // confirmar o deshacer: la vista y la búsqueda se quedan como están
   seccionResultados.hidden = false;
   const movimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   seccionResultados.scrollIntoView({ behavior: movimiento, block: "start" });
@@ -389,6 +417,45 @@ function crearCelda(etiqueta, texto, clase) {
   celda.textContent = texto; // textContent evita inyectar HTML desde los archivos
   if (clase) celda.className = clase;
   return celda;
+}
+
+function botonPequeno(texto, accion, clave, etiqueta) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "boton-mini";
+  boton.textContent = texto;
+  boton.dataset.accion = accion;
+  boton.dataset.clave = clave;
+  boton.setAttribute("aria-label", etiqueta);
+  return boton;
+}
+
+function celdaGrupo(fila, esPrimera) {
+  const celda = crearCelda("td", "", "grupo");
+  if (!esPrimera) return celda;
+  celda.append(`Grupo ${fila.grupo} `, botonPequeno("Confirmar", "confirmar", fila.clave, `Confirmar la agrupación ${fila.grupo}`));
+  return celda;
+}
+
+// "b16+l14+l15" -> lado que aporta un solo movimiento ("banco") y cuántos tiene cada lado.
+function leerClave(clave) {
+  const partes = clave.split("+");
+  const banco = partes.filter((p) => p.startsWith("b")).length;
+  return { banco, libro: partes.length - banco, unico: banco === 1 ? "banco" : "libro" };
+}
+
+function filaAgrupacionConfirmada(clave, columnas) {
+  const { banco, libro } = leerClave(clave);
+  const fila = document.createElement("tr");
+  fila.className = "cabecera-grupo";
+  const celda = document.createElement("td");
+  celda.colSpan = columnas;
+  const titulo = document.createElement("strong");
+  titulo.textContent = "Agrupación confirmada";
+  celda.append(titulo, ` · ${plural(banco, "movimiento", "movimientos")} del banco con ${plural(libro, "movimiento", "movimientos")} del libro `,
+    botonPequeno("Deshacer", "deshacer", clave, "Deshacer la confirmación de esta agrupación"));
+  fila.appendChild(celda);
+  return fila;
 }
 
 function celdaDesfase(dias) {
@@ -455,9 +522,15 @@ function dibujarTabla() {
   }
   let grupoAnterior = null;
   for (const datosFila of filas) {
+    // Filas de un mismo grupo: agrupaciones sugeridas (grupo) o confirmadas en conciliados (agrupacion).
+    const grupo = datosFila.grupo ?? datosFila.agrupacion ?? null;
+    const nuevoGrupo = grupo !== null && grupo !== grupoAnterior;
+    if (datosFila.agrupacion && nuevoGrupo) cuerpo.appendChild(filaAgrupacionConfirmada(datosFila.agrupacion, columnas.length));
     const fila = document.createElement("tr");
-    const nuevoGrupo = datosFila.grupo !== undefined && datosFila.grupo !== grupoAnterior;
-    if (nuevoGrupo && grupoAnterior !== null) fila.classList.add("inicio-grupo");
+    if (datosFila.grupo !== undefined && nuevoGrupo && grupoAnterior !== null) fila.classList.add("inicio-grupo");
+    if (datosFila.agrupacion) fila.classList.add("fila-agrupada");
+    // En una agrupación confirmada, el movimiento único se muestra solo en la primera fila.
+    const ladoRepetido = datosFila.agrupacion && !nuevoGrupo ? leerClave(datosFila.agrupacion).unico : null;
     for (const columna of columnas) {
       const valor = datosFila[columna.clave];
       let celda;
@@ -468,14 +541,15 @@ function dibujarTabla() {
       } else if (columna.tipo === "desfase") {
         celda = celdaDesfase(valor);
       } else if (columna.tipo === "grupo") {
-        celda = crearCelda("td", nuevoGrupo ? `Grupo ${valor}` : "", "grupo");
+        celda = celdaGrupo(datosFila, nuevoGrupo);
       } else {
         celda = crearCelda("td", valor);
       }
+      if (ladoRepetido && columna.clave.endsWith(`_${ladoRepetido}`)) celda.textContent = "";
       if (columna.separador) celda.classList.add("separador");
       fila.appendChild(celda);
     }
-    grupoAnterior = datosFila.grupo ?? null;
+    grupoAnterior = grupo;
     cuerpo.appendChild(fila);
   }
   document.getElementById("tabla").replaceChildren(encabezado, cuerpo);
@@ -485,3 +559,10 @@ document.querySelectorAll(".pestana").forEach((pestana) => {
   pestana.addEventListener("click", () => cambiarTabla(pestana.dataset.tabla));
 });
 buscador.addEventListener("input", dibujarTabla);
+document.getElementById("tabla").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("button[data-accion]");
+  if (!boton || !ultimaConsulta) return;
+  boton.disabled = true;
+  if (boton.dataset.accion === "confirmar") confirmarAgrupacion(boton.dataset.clave);
+  else deshacerAgrupacion(boton.dataset.clave);
+});

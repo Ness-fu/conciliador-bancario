@@ -30,12 +30,16 @@ ENCABEZADOS = {
     "diferencia": "Diferencia",
     "grupo": "Grupo",
     "origen": "Origen",
+    "agrupacion": "Agrupación",
 }
 
 ETIQUETAS_RESUMEN = {
     "movimientos_banco": "Movimientos en el banco",
     "movimientos_libro": "Movimientos en el libro",
-    "conciliados": "Conciliados",
+    "conciliados": "Conciliados uno a uno",
+    "agrupaciones_confirmadas": "Agrupaciones confirmadas",
+    "conciliados_banco": "Movimientos del banco conciliados",
+    "conciliados_libro": "Movimientos del libro conciliados",
     "solo_banco": "Solo en banco",
     "solo_libro": "Solo en libro",
     "sugerencias": "Posibles errores de digitación",
@@ -66,6 +70,15 @@ def resultado_a_json(resultado):
     datos = {nombre: _tabla_a_registros(resultado[nombre]) for nombre in TABLAS}
     datos["resumen"] = resultado["resumen"]
     return datos
+
+
+def _para_excel(tabla):
+    """Quita las claves internas: en el Excel basta con saber qué filas son agrupaciones."""
+    if "clave" in tabla.columns:
+        tabla = tabla.drop(columns="clave")
+    if "agrupacion" in tabla.columns:
+        tabla = tabla.assign(agrupacion=tabla["agrupacion"].notna().map({True: "Confirmada", False: ""}))
+    return tabla
 
 
 def _dar_formato(hoja, tabla):
@@ -106,7 +119,7 @@ def exportar_excel(resultado):
                 hoja_resumen[f"B{fila}"].number_format = '"$"#,##0;-"$"#,##0'
 
         for nombre in TABLAS:
-            tabla = resultado[nombre].rename(columns=ENCABEZADOS)
-            tabla.to_excel(escritor, sheet_name=HOJAS[nombre], index=False)
-            _dar_formato(escritor.sheets[HOJAS[nombre]], resultado[nombre])
+            tabla = _para_excel(resultado[nombre])
+            tabla.rename(columns=ENCABEZADOS).to_excel(escritor, sheet_name=HOJAS[nombre], index=False)
+            _dar_formato(escritor.sheets[HOJAS[nombre]], tabla)
     return salida.getvalue()

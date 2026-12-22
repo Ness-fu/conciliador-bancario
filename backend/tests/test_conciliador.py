@@ -258,3 +258,64 @@ def test_no_busca_combinaciones_si_hay_demasiados_candidatos():
     libro = movimientos([("2026-10-10", f"Boleta {n}", 10000) for n in range(MAX_CANDIDATOS + 1)])
     assert sugerir_agrupaciones(banco, libro).empty
     assert not sugerir_agrupaciones(banco, libro.head(3)).empty
+
+
+# ---------- Confirmar agrupaciones ----------
+
+def test_confirmar_la_agrupacion_sugerida_la_pasa_a_conciliados():
+    banco = leer_movimientos(DATOS / "cartola_banco_octubre.csv")
+    libro = leer_movimientos(DATOS / "libro_contable_octubre.csv")
+    clave = conciliar(banco, libro)["agrupaciones"]["clave"].iloc[0]
+    resultado = conciliar(banco, libro, confirmadas=[clave])
+
+    grupo = resultado["conciliados"].query("agrupacion == @clave")
+    assert list(grupo["monto"]) == [250000, 150000]  # una fila por factura
+    assert set(grupo["descripcion_banco"]) == {"DEPOSITO CON DOCUMENTOS"}
+    resumen = resultado["resumen"]
+    assert (resumen["conciliados_banco"], resumen["conciliados_libro"]) == (16, 17)
+    assert (resumen["solo_banco"], resumen["solo_libro"], resumen["agrupaciones"]) == (4, 3, 0)
+    # La diferencia sigue explicada por lo que queda pendiente.
+    pendiente = resultado["solo_banco"]["monto"].sum() - resultado["solo_libro"]["monto"].sum()
+    assert resumen["diferencia"] == pendiente == -76540
+
+
+def test_sin_confirmar_los_conteos_por_lado_son_iguales(ejemplo):
+    resumen = ejemplo["resumen"]
+    assert resumen["conciliados_banco"] == resumen["conciliados_libro"] == resumen["conciliados"] == 15
+    assert resumen["agrupaciones_confirmadas"] == 0
+    assert ejemplo["conciliados"]["agrupacion"].isna().all()
+
+
+def test_confirmar_en_el_otro_sentido_usa_los_montos_del_banco():
+    banco = movimientos([
+        ("2026-10-10", "TRANSF A PROVEEDOR 1/2", -100000),
+        ("2026-10-11", "TRANSF A PROVEEDOR 2/2", -50000),
+    ])
+    libro = movimientos([("2026-10-10", "Pago proveedor F-900", -150000)])
+    clave = sugerir_agrupaciones(banco, libro)["clave"].iloc[0]
+    resultado = conciliar(banco, libro, confirmadas=[clave])
+
+    assert clave == "b0+b1+l0"
+    assert list(resultado["conciliados"]["monto"]) == [-100000, -50000]
+    assert resultado["solo_banco"].empty and resultado["solo_libro"].empty
+
+
+@pytest.mark.parametrize("clave, mensaje", [
+    ("x1", "formato"),
+    ("b16+l14", "1 movimiento con 2 a 3"),
+    ("b16+l14+l99", "no están pendientes"),
+    ("b0+l0+l1", "no están pendientes"),  # filas ya conciliadas uno a uno
+    ("b16+l14+l17", "no cuadra"),
+])
+def test_clave_invalida_da_error_claro(clave, mensaje):
+    banco = leer_movimientos(DATOS / "cartola_banco_octubre.csv")
+    libro = leer_movimientos(DATOS / "libro_contable_octubre.csv")
+    with pytest.raises(ValueError, match=mensaje):
+        conciliar(banco, libro, confirmadas=[clave])
+
+
+def test_no_se_puede_confirmar_dos_veces_la_misma_agrupacion():
+    banco = leer_movimientos(DATOS / "cartola_banco_octubre.csv")
+    libro = leer_movimientos(DATOS / "libro_contable_octubre.csv")
+    with pytest.raises(ValueError, match="no están pendientes"):
+        conciliar(banco, libro, confirmadas=["b16+l14+l15", "b16+l14+l15"])
