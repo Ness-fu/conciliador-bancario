@@ -14,6 +14,7 @@ Aplicación web que cruza la **cartola del banco** con el **libro contable** de 
 - **Concilia uno a uno** los movimientos con el mismo monto y fechas cercanas (tolerancia configurable, 3 días por defecto), aunque haya montos repetidos.
 - **Clasifica los pendientes:** lo que está solo en el banco (comisiones, intereses, pagos sin identificar) y lo que está solo en el libro (cheques no cobrados, depósitos en tránsito).
 - **Detecta posibles errores de digitación:** sugiere pares pendientes con montos parecidos (diferencia de hasta 10 %) y fechas cercanas, sin conciliarlos automáticamente.
+- **Propone agrupaciones uno a varios:** detecta un movimiento que es la suma exacta de 2 o 3 del otro lado (por ejemplo, un depósito que paga dos facturas) y lo deja para revisión.
 - **Verifica que la conciliación cuadre:** la diferencia total entre banco y libro debe ser igual a la suma de los pendientes.
 - **Exporta a Excel** con una hoja de resumen y una hoja por cada tabla.
 
@@ -26,19 +27,19 @@ flowchart LR
     L --> C[conciliador.py<br/>cruce por monto + tolerancia<br/>emparejamiento 1 a 1]
     C --> R[Conciliados]
     C --> P[Pendientes banco / libro]
-    P --> S[Sugerencias<br/>posibles errores]
+    P --> S[Sugerencias<br/>agrupaciones y<br/>posibles errores]
     R & P & S --> API[FastAPI<br/>JSON y Excel]
     API --> W[Interfaz web]
 ```
 
 1. `lectores.py` convierte cualquier formato de entrada a una tabla única: `fecha`, `descripcion`, `monto`.
 2. `conciliador.py` junta los movimientos con el mismo monto (como un `JOIN` de SQL), descarta los que están a más días que la tolerancia y elige cada par una sola vez, empezando por los más cercanos en fecha (algoritmo *greedy*). Si dos pares empatan en días, gana el de glosas con más palabras en común (por ejemplo, "perez" en `TRANSF A JUAN PEREZ` y `Remuneración J. Pérez`), así el resultado no depende del orden de las filas.
-3. Con los pendientes, busca pares de montos parecidos para revisión humana.
+3. Con los pendientes, busca agrupaciones (un movimiento que suma exactamente lo mismo que 2 o 3 del otro lado, del mismo signo y dentro de la tolerancia) y, entre lo que queda, pares de montos parecidos. Ambos se proponen para revisión humana: una suma puede calzar por casualidad.
 4. `main.py` expone todo como API REST y sirve la interfaz web; `exportar.py` arma el JSON y el Excel.
 
 ## Tecnologías
 
-**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (40 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
+**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (47 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
 
 ## Ejecutarlo en local
 
@@ -105,19 +106,20 @@ conciliador-bancario/
 
 ## Ejemplo incluido
 
-Los datos de `datos_ejemplo/` (19 movimientos en el banco y 18 en el libro) incluyen a propósito los casos típicos de una conciliación real:
+Los datos de `datos_ejemplo/` (20 movimientos en el banco y 20 en el libro) incluyen a propósito los casos típicos de una conciliación real:
 
 | Resultado | Cantidad |
 | --- | --- |
 | Conciliados | 15 |
-| Solo en banco | 4 (comisión, intereses, transferencia sin identificar, error de digitación) |
-| Solo en libro | 3 (cheque no cobrado, depósito en tránsito, error de digitación) |
+| Solo en banco | 5 (comisión, intereses, transferencia sin identificar, error de digitación, depósito de dos facturas) |
+| Solo en libro | 5 (cheque no cobrado, depósito en tránsito, error de digitación, las dos facturas del depósito) |
 | Posibles errores | 1 ($48.500 en el banco contra $45.800 en el libro) |
+| Posibles agrupaciones | 1 (depósito de $400.000 = facturas de $250.000 + $150.000) |
 | Diferencia banco − libro | −$76.540, explicada completa por los pendientes |
 
 ## Limitaciones y próximos pasos
 
-- No concilia **uno a varios** (por ejemplo, un depósito que corresponde a dos facturas).
+- Las agrupaciones uno a varios se proponen, pero todavía no se pueden confirmar desde la interfaz.
 - El emparejamiento greedy acierta en los casos habituales, pero no garantiza la solución óptima en todos los casos.
 
 ## Datos y créditos

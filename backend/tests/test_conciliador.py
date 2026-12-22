@@ -3,7 +3,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.conciliador import _palabras, conciliar, sugerir_coincidencias
+from app.conciliador import (
+    MAX_CANDIDATOS,
+    _palabras,
+    conciliar,
+    sugerir_agrupaciones,
+    sugerir_coincidencias,
+)
 from app.lectores import leer_movimientos, normalizar_fecha, normalizar_monto
 
 DATOS = Path(__file__).resolve().parents[2] / "datos_ejemplo"
@@ -75,8 +81,8 @@ def test_lee_excel(tmp_path):
 
 def test_ejemplo_completo(ejemplo):
     assert ejemplo["resumen"]["conciliados"] == 15
-    assert sorted(ejemplo["solo_banco"]["monto"]) == [-48500, -12340, -8500, 90000]
-    assert sorted(ejemplo["solo_libro"]["monto"]) == [-132000, -45800, 275000]
+    assert sorted(ejemplo["solo_banco"]["monto"]) == [-48500, -12340, -8500, 90000, 400000]
+    assert sorted(ejemplo["solo_libro"]["monto"]) == [-132000, -45800, 150000, 250000, 275000]
 
 
 def test_diferencia_se_explica_por_los_pendientes(ejemplo):
@@ -182,3 +188,73 @@ def test_no_sugiere_montos_muy_distintos_ni_fechas_lejanas():
     banco = movimientos([("2026-10-01", "Pago", -10000), ("2026-10-01", "Otro", -50000)])
     libro = movimientos([("2026-10-01", "Pago", -20000), ("2026-10-20", "Otro", -50500)])
     assert sugerir_coincidencias(banco, libro).empty
+
+
+# ---------- Agrupaciones: uno contra varios ----------
+
+def grupos(tabla):
+    """Agrupaciones como tuplas de montos, en el orden en que se muestran."""
+    return [tuple(g["monto"]) for _, g in tabla.groupby("grupo")]
+
+
+def test_ejemplo_sugiere_un_deposito_que_paga_dos_facturas(ejemplo):
+    agrupaciones = ejemplo["agrupaciones"]
+    assert grupos(agrupaciones) == [(400000, 250000, 150000)]
+    assert list(agrupaciones["origen"]) == ["Banco", "Libro", "Libro"]
+    assert ejemplo["resumen"]["agrupaciones"] == 1
+
+
+def test_agrupaciones_no_cambian_lo_conciliado_ni_la_diferencia(ejemplo):
+    # Solo se proponen: los movimientos siguen pendientes y la diferencia sigue explicada.
+    assert ejemplo["resumen"]["conciliados"] == 15
+    assert 400000 in list(ejemplo["solo_banco"]["monto"])
+    assert ejemplo["resumen"]["diferencia"] == -76540
+
+
+def test_agrupa_en_el_otro_sentido_hasta_tres_movimientos():
+    # Un pago registrado de una vez en el libro, que el banco muestra en tres transferencias.
+    banco = movimientos([
+        ("2026-10-10", "TRANSF A PROVEEDOR 1/3", -100000),
+        ("2026-10-11", "TRANSF A PROVEEDOR 2/3", -100000),
+        ("2026-10-12", "TRANSF A PROVEEDOR 3/3", -50000),
+    ])
+    libro = movimientos([("2026-10-10", "Pago proveedor F-900", -250000)])
+    agrupaciones = sugerir_agrupaciones(banco, libro)
+
+    assert grupos(agrupaciones) == [(-250000, -100000, -100000, -50000)]
+    assert list(agrupaciones["origen"]) == ["Libro", "Banco", "Banco", "Banco"]
+
+
+def test_no_agrupa_mas_de_tres_movimientos():
+    banco = movimientos([("2026-10-10", "DEPOSITO", 400000)])
+    libro = movimientos([("2026-10-10", f"Factura {n}", 100000) for n in range(4)])
+    assert sugerir_agrupaciones(banco, libro).empty
+
+
+def test_agrupacion_respeta_signo_y_tolerancia_de_dias():
+    banco = movimientos([("2026-10-10", "DEPOSITO", 300000)])
+    libro_signo = movimientos([("2026-10-10", "Factura", 400000), ("2026-10-10", "Nota de crédito", -100000)])
+    libro_lejos = movimientos([("2026-10-10", "Factura A", 200000), ("2026-10-20", "Factura B", 100000)])
+
+    assert sugerir_agrupaciones(banco, libro_signo).empty
+    assert sugerir_agrupaciones(banco, libro_lejos).empty
+
+
+def test_prefiere_la_agrupacion_mas_chica_y_no_repite_movimientos():
+    banco = movimientos([("2026-10-10", "DEPOSITO", 300000)])
+    libro = movimientos([
+        ("2026-10-10", "Factura A", 200000),
+        ("2026-10-10", "Factura B", 100000),
+        ("2026-10-10", "Factura C", 150000),
+        ("2026-10-10", "Factura D", 50000),
+    ])
+    # 200.000 + 100.000 gana a 200.000 + 50.000 + ... y a 150.000 + 100.000 + 50.000
+    assert grupos(sugerir_agrupaciones(banco, libro)) == [(300000, 200000, 100000)]
+
+
+def test_no_busca_combinaciones_si_hay_demasiados_candidatos():
+    # Con muchos montos chicos cerca, alguna suma calzaría por casualidad: mejor no sugerir.
+    banco = movimientos([("2026-10-10", "DEPOSITO", 30000)])
+    libro = movimientos([("2026-10-10", f"Boleta {n}", 10000) for n in range(MAX_CANDIDATOS + 1)])
+    assert sugerir_agrupaciones(banco, libro).empty
+    assert not sugerir_agrupaciones(banco, libro.head(3)).empty

@@ -265,7 +265,8 @@ a { color: var(--tinta); text-underline-offset: 3px; }
 .pestana:hover { color: var(--tinta); }
 .pestana.activa { color: var(--tinta); font-weight: 600; border-bottom-color: var(--tinta); }
 .cuenta { display: inline-block; min-width: 24px; margin-left: 4px; padding: 0 7px; border-radius: 99px; background: var(--papel); font-size: 13.5px; font-weight: 600; color: var(--tinta-suave); text-align: center; }
-.pestana[data-tabla="sugerencias"] .cuenta.con-datos { background: var(--revisar-fondo); color: var(--revisar); }
+.pestana[data-tabla="sugerencias"] .cuenta.con-datos,
+.pestana[data-tabla="agrupaciones"] .cuenta.con-datos { background: var(--revisar-fondo); color: var(--revisar); }
 
 .buscador { position: relative; display: flex; align-items: center; margin: 8px 0; }
 .buscador svg { position: absolute; left: 10px; width: 18px; height: 18px; color: var(--tinta-tenue); }
@@ -292,6 +293,8 @@ a { color: var(--tinta); text-underline-offset: 3px; }
 .tabla .fecha { white-space: nowrap; color: var(--tinta-suave); }
 .tabla .negativo { color: var(--rojo); }
 .tabla .separador { border-left: 1px solid var(--regla); }
+.tabla tr.inicio-grupo td { border-top: 1px solid var(--regla); }
+.tabla .grupo { font-weight: 600; color: var(--tinta-suave); white-space: nowrap; }
 .tabla .vacia { text-align: center; color: var(--tinta-tenue); padding: 36px 20px; }
 
 .desfase { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 13.5px; font-weight: 600; background: var(--papel); color: var(--tinta-suave); white-space: nowrap; }

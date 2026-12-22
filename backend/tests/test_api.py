@@ -30,6 +30,8 @@ def test_ejemplo():
     assert datos["resumen"]["conciliados"] == 15
     assert datos["resumen"]["diferencia"] == -76540
     assert datos["resumen"]["sugerencias"] == 1
+    assert datos["resumen"]["agrupaciones"] == 1
+    assert [f["monto"] for f in datos["agrupaciones"]] == [400000, 250000, 150000]
     assert datos["conciliados"][0]["fecha_banco"] == "2026-10-02"
 
 
@@ -38,8 +40,8 @@ def test_conciliar_archivos_subidos():
     assert respuesta.status_code == 200
     datos = respuesta.json()
     assert datos["resumen"]["conciliados"] == 15
-    assert len(datos["solo_banco"]) == 4
-    assert len(datos["solo_libro"]) == 3
+    assert len(datos["solo_banco"]) == 5
+    assert len(datos["solo_libro"]) == 5
 
 
 def test_tolerancia_cambia_el_resultado():
@@ -89,7 +91,10 @@ def test_descarga_excel():
     assert respuesta.status_code == 200
     assert "spreadsheetml" in respuesta.headers["content-type"]
     libro = load_workbook(BytesIO(respuesta.content))
-    assert libro.sheetnames == ["Resumen", "Conciliados", "Solo en banco", "Solo en libro", "Posibles errores"]
+    assert libro.sheetnames == [
+        "Resumen", "Conciliados", "Solo en banco", "Solo en libro", "Posibles errores",
+        "Posibles agrupaciones",
+    ]
     assert libro["Conciliados"].max_row == 16  # encabezado + 15 filas
 
 

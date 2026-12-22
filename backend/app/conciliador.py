@@ -5,11 +5,14 @@ Dos movimientos se concilian cuando tienen el mismo monto y sus fechas están
 a lo más a `tolerancia_dias` de distancia. Cada movimiento se usa una sola vez.
 Si varios pares empatan en días, gana el de glosas más parecidas.
 
-Además, entre los movimientos que quedan pendientes, sugiere pares con montos
-parecidos (posibles errores de digitación) para que una persona los revise.
+Además, entre los movimientos que quedan pendientes, sugiere para revisión:
+  - agrupaciones: un movimiento que es la suma exacta de 2 o 3 del otro lado
+    (por ejemplo, un depósito que paga dos facturas);
+  - pares con montos parecidos (posibles errores de digitación).
 """
 
 import re
+from itertools import combinations
 
 import pandas as pd
 
@@ -17,6 +20,8 @@ from app.lectores import _limpiar_nombre
 
 TOLERANCIA_DIAS = 3
 MARGEN_SUGERENCIA = 0.10  # 10 % de diferencia como máximo
+MAX_GRUPO = 3  # una agrupación junta como máximo 3 movimientos contra 1
+MAX_CANDIDATOS = 25  # tope de candidatos por movimiento, para que las combinaciones no exploten
 
 # Palabras que aparecen en muchas glosas y no ayudan a distinguir un movimiento de otro.
 PALABRAS_GENERICAS = {
@@ -77,6 +82,76 @@ def sugerir_coincidencias(solo_banco, solo_libro, tolerancia_dias=TOLERANCIA_DIA
     return pd.DataFrame(elegidos, columns=pares.columns)[columnas].reset_index(drop=True)
 
 
+def _candidatos_agrupacion(unos, varios, origen, tolerancia_dias, max_grupo):
+    """Combinaciones de 2 a `max_grupo` movimientos de `varios` que suman exactamente
+    lo mismo que un movimiento de `unos`, con su mismo signo y fechas dentro de la tolerancia."""
+    candidatos = []
+    for indice_uno, uno in unos.iterrows():
+        dias = (varios["fecha"] - uno["fecha"]).abs().dt.days
+        mismo_signo = (varios["monto"] > 0) == (uno["monto"] > 0)
+        cerca = varios[(dias <= tolerancia_dias) & mismo_signo]
+        if len(cerca) > MAX_CANDIDATOS:
+            continue  # demasiadas opciones: cualquier suma calzaría por casualidad
+        montos = cerca["monto"].to_dict()
+        for tamano in range(2, max_grupo + 1):
+            for grupo in combinations(cerca.index, tamano):
+                if sum(montos[i] for i in grupo) == uno["monto"]:
+                    peor_desfase = int(dias[list(grupo)].max())
+                    candidatos.append((tamano, peor_desfase, origen, indice_uno, grupo))
+    return candidatos
+
+
+def _elegir_agrupaciones(solo_banco, solo_libro, tolerancia_dias, max_grupo):
+    """Elige agrupaciones sin repetir movimientos: primero las más chicas y cercanas en fecha."""
+    candidatos = (
+        _candidatos_agrupacion(solo_banco, solo_libro, "banco", tolerancia_dias, max_grupo)
+        + _candidatos_agrupacion(solo_libro, solo_banco, "libro", tolerancia_dias, max_grupo)
+    )
+    usados = {"banco": set(), "libro": set()}
+    elegidas = []
+    for tamano, desfase, origen, indice_uno, grupo in sorted(candidatos):
+        otro = "libro" if origen == "banco" else "banco"
+        if indice_uno in usados[origen] or usados[otro].intersection(grupo):
+            continue
+        usados[origen].add(indice_uno)
+        usados[otro].update(grupo)
+        elegidas.append((origen, indice_uno, grupo))
+    return elegidas, usados
+
+
+def _tabla_agrupaciones(elegidas, solo_banco, solo_libro):
+    """Una fila por movimiento: primero el que suma el total y debajo sus partes."""
+    tablas = {"banco": solo_banco, "libro": solo_libro}
+    filas = []
+    for numero, (origen, indice_uno, grupo) in enumerate(elegidas, start=1):
+        otro = "libro" if origen == "banco" else "banco"
+        partes = tablas[otro].loc[list(grupo)].sort_values("fecha")
+        for lado, movimiento in [(origen, tablas[origen].loc[indice_uno])] + [
+            (otro, fila) for _, fila in partes.iterrows()
+        ]:
+            filas.append({
+                "grupo": numero,
+                "origen": lado.capitalize(),
+                "fecha": movimiento["fecha"],
+                "descripcion": movimiento["descripcion"],
+                "monto": movimiento["monto"],
+            })
+    tabla = pd.DataFrame(filas, columns=["grupo", "origen", "fecha", "descripcion", "monto"])
+    tabla["fecha"] = pd.to_datetime(tabla["fecha"])
+    return tabla
+
+
+def sugerir_agrupaciones(solo_banco, solo_libro, tolerancia_dias=TOLERANCIA_DIAS,
+                         max_grupo=MAX_GRUPO):
+    """Busca movimientos pendientes que son la suma exacta de 2 a `max_grupo` del otro lado.
+
+    Como las sugerencias de digitación, no los concilia: una suma puede calzar por
+    casualidad, así que se proponen para que una persona los confirme.
+    """
+    elegidas, _ = _elegir_agrupaciones(solo_banco, solo_libro, tolerancia_dias, max_grupo)
+    return _tabla_agrupaciones(elegidas, solo_banco, solo_libro)
+
+
 def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
     """Concilia dos DataFrames con columnas fecha, descripcion y monto.
 
@@ -84,6 +159,7 @@ def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
       - conciliados: pares banco/libro que calzan
       - solo_banco: movimientos del banco sin registro contable
       - solo_libro: registros contables que el banco aún no refleja
+      - agrupaciones: pendientes que suman exactamente lo mismo que otro, para revisar
       - sugerencias: pares pendientes con montos parecidos, para revisar
       - resumen: totales y diferencia entre ambos
     """
@@ -119,7 +195,15 @@ def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
 
     solo_banco = banco.drop(index=list(usados_banco)).sort_values("fecha").reset_index(drop=True)
     solo_libro = libro.drop(index=list(usados_libro)).sort_values("fecha").reset_index(drop=True)
-    sugerencias = sugerir_coincidencias(solo_banco, solo_libro, tolerancia_dias)
+    # Una suma exacta es mejor pista que un monto parecido: primero las agrupaciones,
+    # y los errores de digitación se buscan entre lo que no quedó agrupado.
+    elegidas, agrupados = _elegir_agrupaciones(solo_banco, solo_libro, tolerancia_dias, MAX_GRUPO)
+    agrupaciones = _tabla_agrupaciones(elegidas, solo_banco, solo_libro)
+    sugerencias = sugerir_coincidencias(
+        solo_banco.drop(index=list(agrupados["banco"])),
+        solo_libro.drop(index=list(agrupados["libro"])),
+        tolerancia_dias,
+    )
 
     total_banco = int(banco["monto"].sum())
     total_libro = int(libro["monto"].sum())
@@ -131,6 +215,7 @@ def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
         "solo_banco": len(solo_banco),
         "solo_libro": len(solo_libro),
         "sugerencias": len(sugerencias),
+        "agrupaciones": len(elegidas),
         "porcentaje_conciliado": round(100 * len(conciliados) / max(len(banco), 1), 1),
         "total_banco": total_banco,
         "total_libro": total_libro,
@@ -143,5 +228,6 @@ def conciliar(banco, libro, tolerancia_dias=TOLERANCIA_DIAS):
         "solo_banco": solo_banco,
         "solo_libro": solo_libro,
         "sugerencias": sugerencias,
+        "agrupaciones": agrupaciones,
         "resumen": resumen,
     }
