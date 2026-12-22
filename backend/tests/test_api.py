@@ -107,3 +107,30 @@ def test_descarga_excel_ejemplo():
 @pytest.mark.parametrize("ruta", ["/", "/datos-ejemplo/cartola_banco_octubre.csv"])
 def test_sirve_frontend_y_ejemplos(ruta):
     assert cliente.get(ruta).status_code == 200
+
+
+def test_confirmar_agrupacion_desde_la_api():
+    clave = cliente.get("/api/ejemplo").json()["agrupaciones"][0]["clave"]
+    datos = cliente.get("/api/ejemplo", params={"confirmadas": clave}).json()
+    assert datos["resumen"]["agrupaciones_confirmadas"] == 1
+    assert [f["monto"] for f in datos["conciliados"] if f["agrupacion"] == clave] == [250000, 150000]
+
+    subidos = cliente.post(
+        "/api/conciliar", files=archivos(), data={"tolerancia_dias": "3", "confirmadas": clave}
+    ).json()
+    assert subidos["resumen"]["conciliados_banco"] == 16
+
+
+def test_excel_marca_las_agrupaciones_confirmadas_sin_mostrar_claves():
+    clave = cliente.get("/api/ejemplo").json()["agrupaciones"][0]["clave"]
+    respuesta = cliente.get("/api/ejemplo/excel", params={"confirmadas": clave})
+    hoja = load_workbook(BytesIO(respuesta.content))["Conciliados"]
+    valores = [celda.value for fila in hoja.iter_rows() for celda in fila]
+    assert valores.count("Confirmada") == 2
+    assert clave not in valores
+
+
+def test_clave_invalida_devuelve_422():
+    respuesta = cliente.post("/api/conciliar", files=archivos(), data={"confirmadas": "b0+l0+l1"})
+    assert respuesta.status_code == 422
+    assert "no están pendientes" in respuesta.json()["detail"]
