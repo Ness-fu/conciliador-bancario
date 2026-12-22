@@ -3,92 +3,116 @@
 const formulario = document.getElementById("formulario");
 const archivoBanco = document.getElementById("archivo-banco");
 const archivoLibro = document.getElementById("archivo-libro");
-const tolerancia = document.getElementById("tolerancia");
 const botonConciliar = document.getElementById("boton-conciliar");
 const botonEjemplo = document.getElementById("boton-ejemplo");
 const botonExcel = document.getElementById("boton-excel");
 const mensaje = document.getElementById("mensaje");
 const seccionResultados = document.getElementById("resultados");
+const buscador = document.getElementById("buscar");
 
-// Recordamos el último resultado y cómo se pidió, para la descarga en Excel.
+// Último resultado y cómo se pidió, para la tabla y la descarga en Excel.
 let ultimoResultado = null;
 let ultimaConsulta = null; // "ejemplo" o "archivos"
 let tablaActiva = "conciliados";
 
+const TEXTO_RANURA = "Arrastra el archivo aquí o haz clic para elegirlo";
+
 const COLUMNAS = {
   conciliados: [
     { clave: "fecha_banco", titulo: "Fecha banco", tipo: "fecha" },
-    { clave: "descripcion_banco", titulo: "Descripción banco" },
-    { clave: "fecha_libro", titulo: "Fecha libro", tipo: "fecha" },
-    { clave: "descripcion_libro", titulo: "Descripción libro" },
+    { clave: "descripcion_banco", titulo: "Banco" },
     { clave: "monto", titulo: "Monto", tipo: "monto" },
-    { clave: "dias", titulo: "Días", tipo: "numero" },
+    { clave: "descripcion_libro", titulo: "Libro", separador: true },
+    { clave: "fecha_libro", titulo: "Fecha libro", tipo: "fecha" },
+    { clave: "dias", titulo: "Desfase", tipo: "desfase" },
   ],
   solo_banco: [
     { clave: "fecha", titulo: "Fecha", tipo: "fecha" },
-    { clave: "descripcion", titulo: "Descripción" },
+    { clave: "descripcion", titulo: "Descripción en la cartola" },
     { clave: "monto", titulo: "Monto", tipo: "monto" },
   ],
   solo_libro: [
     { clave: "fecha", titulo: "Fecha", tipo: "fecha" },
-    { clave: "descripcion", titulo: "Descripción" },
+    { clave: "descripcion", titulo: "Glosa en el libro" },
     { clave: "monto", titulo: "Monto", tipo: "monto" },
   ],
   sugerencias: [
-    { clave: "fecha_banco", titulo: "Fecha banco", tipo: "fecha" },
-    { clave: "descripcion_banco", titulo: "Descripción banco" },
+    { clave: "fecha_banco", titulo: "Fecha", tipo: "fecha" },
+    { clave: "descripcion_banco", titulo: "Banco" },
     { clave: "monto_banco", titulo: "Monto banco", tipo: "monto" },
-    { clave: "descripcion_libro", titulo: "Descripción libro" },
+    { clave: "descripcion_libro", titulo: "Libro", separador: true },
     { clave: "monto_libro", titulo: "Monto libro", tipo: "monto" },
     { clave: "diferencia", titulo: "Diferencia", tipo: "monto" },
   ],
 };
 
 const EXPLICACIONES = {
-  conciliados: "Movimientos que aparecen en ambos lados con el mismo monto y fechas cercanas.",
-  solo_banco: "Están en el banco pero no en la contabilidad: suelen ser comisiones, intereses o pagos de clientes sin identificar. Hay que registrarlos.",
-  solo_libro: "Están en la contabilidad pero el banco aún no los muestra: cheques no cobrados o depósitos en tránsito. Normalmente aparecen el mes siguiente.",
-  sugerencias: "Pares pendientes con montos parecidos y fechas cercanas. Pueden ser errores de digitación: revísalos antes de corregir.",
+  conciliados: "Movimientos que aparecen en el banco y en el libro con el mismo monto y fechas cercanas.",
+  solo_banco: "Están en la cartola pero no en el libro: comisiones, intereses o pagos sin identificar. Hay que registrarlos en la contabilidad.",
+  solo_libro: "Están en el libro pero el banco aún no los muestra: cheques no cobrados o depósitos en tránsito. Suelen aparecer el mes siguiente.",
+  sugerencias: "Pendientes con montos parecidos y fechas cercanas. Pueden ser errores de digitación: compáralos con el respaldo antes de corregir.",
 };
 
+// ---------- Formato chileno ----------
+
 const formatoPesos = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP" });
+const formatoFechaLarga = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "long", year: "numeric" });
 
 // En Chile un negativo se escribe -$48.500 (Intl lo deja como $-48.500).
 function pesos(monto) {
   const texto = formatoPesos.format(Math.abs(monto));
-  return monto < 0 ? `-${texto}` : texto;
+  return monto < 0 ? `−${texto}` : texto;
 }
 
-function fechaChilena(textoIso) {
+function pesosConSigno(monto) {
+  return monto > 0 ? `+${pesos(monto)}` : pesos(monto);
+}
+
+function fechaCorta(textoIso) {
   const [anio, mes, dia] = textoIso.split("-");
   return `${dia}-${mes}-${anio}`;
 }
 
+function fechaLarga(textoIso) {
+  const [anio, mes, dia] = textoIso.split("-").map(Number);
+  return formatoFechaLarga.format(new Date(anio, mes - 1, dia));
+}
+
+function plural(cantidad, singular, varios) {
+  return `${cantidad} ${cantidad === 1 ? singular : varios}`;
+}
+
 // ---------- Archivos ----------
 
-function marcarArchivo(input, idZona, idNombre) {
-  const zona = document.getElementById(idZona);
-  const nombre = document.getElementById(idNombre);
+function marcarArchivo(input, idRanura, idDetalle) {
+  const ranura = document.getElementById(idRanura);
+  const detalle = document.getElementById(idDetalle);
   if (input.files.length > 0) {
-    nombre.textContent = input.files[0].name;
-    zona.classList.add("lista");
+    const archivo = input.files[0];
+    const kb = Math.max(1, Math.round(archivo.size / 1024));
+    detalle.textContent = `${archivo.name} · ${kb} KB`;
+    ranura.classList.add("lista");
   } else {
-    nombre.textContent = "Arrastra o elige un archivo .csv o .xlsx";
-    zona.classList.remove("lista");
+    detalle.textContent = TEXTO_RANURA;
+    ranura.classList.remove("lista");
   }
 }
 
-function activarArrastre(input, idZona) {
-  const zona = document.getElementById(idZona);
-  zona.addEventListener("dragover", () => zona.classList.add("arrastrando"));
-  zona.addEventListener("dragleave", () => zona.classList.remove("arrastrando"));
-  zona.addEventListener("drop", () => zona.classList.remove("arrastrando"));
+function activarArrastre(idRanura) {
+  const ranura = document.getElementById(idRanura);
+  ranura.addEventListener("dragenter", () => ranura.classList.add("arrastrando"));
+  ranura.addEventListener("dragleave", () => ranura.classList.remove("arrastrando"));
+  ranura.addEventListener("drop", () => ranura.classList.remove("arrastrando"));
 }
 
-archivoBanco.addEventListener("change", () => marcarArchivo(archivoBanco, "zona-banco", "nombre-banco"));
-archivoLibro.addEventListener("change", () => marcarArchivo(archivoLibro, "zona-libro", "nombre-libro"));
-activarArrastre(archivoBanco, "zona-banco");
-activarArrastre(archivoLibro, "zona-libro");
+archivoBanco.addEventListener("change", () => marcarArchivo(archivoBanco, "ranura-banco", "detalle-banco"));
+archivoLibro.addEventListener("change", () => marcarArchivo(archivoLibro, "ranura-libro", "detalle-libro"));
+activarArrastre("ranura-banco");
+activarArrastre("ranura-libro");
+
+function toleranciaElegida() {
+  return document.querySelector('input[name="tolerancia"]:checked').value;
+}
 
 // ---------- Llamadas a la API ----------
 
@@ -101,19 +125,20 @@ function ocultarError() {
   mensaje.hidden = true;
 }
 
-function cargando(activo) {
+function cargando(activo, boton) {
   botonConciliar.disabled = activo;
   botonEjemplo.disabled = activo;
-  botonConciliar.textContent = activo ? "Conciliando..." : "Conciliar";
+  if (boton) boton.dataset.textoOriginal ??= boton.textContent;
+  if (boton) boton.textContent = activo ? "Conciliando…" : boton.dataset.textoOriginal;
 }
 
 async function leerErrorDeApi(respuesta) {
   try {
     const datos = await respuesta.json();
     if (typeof datos.detail === "string") return datos.detail;
-    return "Revisa que los archivos tengan el formato correcto.";
+    return "Revisa que los archivos tengan las columnas Fecha, Descripción y Monto.";
   } catch {
-    return `Error del servidor (${respuesta.status}).`;
+    return `El servidor respondió con un error (${respuesta.status}).`;
   }
 }
 
@@ -121,13 +146,13 @@ function datosDelFormulario() {
   const datos = new FormData();
   datos.append("banco", archivoBanco.files[0]);
   datos.append("libro", archivoLibro.files[0]);
-  datos.append("tolerancia_dias", tolerancia.value);
+  datos.append("tolerancia_dias", toleranciaElegida());
   return datos;
 }
 
-async function pedirResultado(peticion, tipoConsulta) {
+async function pedirResultado(peticion, tipoConsulta, boton) {
   ocultarError();
-  cargando(true);
+  cargando(true, boton);
   try {
     const respuesta = await peticion();
     if (!respuesta.ok) {
@@ -138,26 +163,27 @@ async function pedirResultado(peticion, tipoConsulta) {
     ultimaConsulta = tipoConsulta;
     mostrarResultado(ultimoResultado);
   } catch {
-    mostrarError("No se pudo conectar con el servidor. ¿Está corriendo la API?");
+    mostrarError("No hay conexión con el servidor. Revisa que la API esté corriendo e inténtalo de nuevo.");
   } finally {
-    cargando(false);
+    cargando(false, boton);
   }
 }
 
 formulario.addEventListener("submit", (evento) => {
   evento.preventDefault();
   if (!archivoBanco.files.length || !archivoLibro.files.length) {
-    mostrarError("Sube los dos archivos: la cartola del banco y el libro contable.");
+    mostrarError("Faltan archivos: sube la cartola del banco y el libro contable.");
     return;
   }
   pedirResultado(
     () => fetch("/api/conciliar", { method: "POST", body: datosDelFormulario() }),
-    "archivos"
+    "archivos",
+    botonConciliar
   );
 });
 
 botonEjemplo.addEventListener("click", () => {
-  pedirResultado(() => fetch(`/api/ejemplo?tolerancia_dias=${tolerancia.value}`), "ejemplo");
+  pedirResultado(() => fetch(`/api/ejemplo?tolerancia_dias=${toleranciaElegida()}`), "ejemplo", botonEjemplo);
 });
 
 botonExcel.addEventListener("click", async () => {
@@ -165,7 +191,7 @@ botonExcel.addEventListener("click", async () => {
   botonExcel.disabled = true;
   try {
     const respuesta = ultimaConsulta === "ejemplo"
-      ? await fetch(`/api/ejemplo/excel?tolerancia_dias=${tolerancia.value}`)
+      ? await fetch(`/api/ejemplo/excel?tolerancia_dias=${toleranciaElegida()}`)
       : await fetch("/api/conciliar/excel", { method: "POST", body: datosDelFormulario() });
     if (!respuesta.ok) {
       mostrarError(await leerErrorDeApi(respuesta));
@@ -178,7 +204,7 @@ botonExcel.addEventListener("click", async () => {
     enlace.click();
     URL.revokeObjectURL(enlace.href);
   } catch {
-    mostrarError("No se pudo descargar el Excel.");
+    mostrarError("No se pudo descargar el Excel. Inténtalo de nuevo.");
   } finally {
     botonExcel.disabled = false;
   }
@@ -186,34 +212,100 @@ botonExcel.addEventListener("click", async () => {
 
 // ---------- Dibujar el resultado ----------
 
-function mostrarResultado(datos) {
+function sumar(filas) {
+  return filas.reduce((total, fila) => total + fila.monto, 0);
+}
+
+function periodo(datos) {
+  const fechas = [
+    ...datos.conciliados.flatMap((f) => [f.fecha_banco, f.fecha_libro]),
+    ...datos.solo_banco.map((f) => f.fecha),
+    ...datos.solo_libro.map((f) => f.fecha),
+  ].sort();
+  if (fechas.length === 0) return "";
+  return `Período del ${fechaLarga(fechas[0])} al ${fechaLarga(fechas[fechas.length - 1])}`;
+}
+
+function filaEstado(titulo, detalle, valor, clase) {
+  const fila = document.createElement("div");
+  fila.className = `libro__fila ${clase || ""}`;
+  const dt = document.createElement("dt");
+  dt.textContent = titulo;
+  if (detalle) {
+    const pequeno = document.createElement("small");
+    pequeno.textContent = detalle;
+    dt.appendChild(pequeno);
+  }
+  const dd = document.createElement("dd");
+  dd.textContent = valor;
+  fila.append(dt, dd);
+  return fila;
+}
+
+function mostrarEstado(datos) {
   const r = datos.resumen;
-  document.getElementById("ind-conciliados").textContent = `${r.conciliados} de ${r.movimientos_banco}`;
-  document.getElementById("ind-porcentaje").textContent = `${r.porcentaje_conciliado.toLocaleString("es-CL")}% de la cartola`;
-  document.getElementById("ind-banco").textContent = r.solo_banco;
-  document.getElementById("ind-libro").textContent = r.solo_libro;
-  document.getElementById("ind-diferencia").textContent = pesos(r.diferencia);
+  const pendientesBanco = sumar(datos.solo_banco);
+  const pendientesLibro = sumar(datos.solo_libro);
+  // Neto libro = neto banco − lo que solo está en el banco + lo que solo está en el libro
+  const cuadra = r.total_banco - pendientesBanco + pendientesLibro === r.total_libro;
+  const pendientes = r.solo_banco + r.solo_libro;
 
-  // La conciliación cuadra si la diferencia total se explica por los pendientes.
-  const sumaBanco = datos.solo_banco.reduce((total, fila) => total + fila.monto, 0);
-  const sumaLibro = datos.solo_libro.reduce((total, fila) => total + fila.monto, 0);
-  const cuadra = document.getElementById("ind-cuadra");
-  if (sumaBanco - sumaLibro === r.diferencia) {
-    cuadra.textContent = "✓ Explicada por los pendientes";
-    cuadra.className = "indicador__detalle cuadra";
+  document.getElementById("estado").replaceChildren(
+    filaEstado("Neto según el banco", `Suma de ${plural(r.movimientos_banco, "movimiento", "movimientos")} de la cartola`, pesos(r.total_banco), "libro__fila--inicio"),
+    filaEstado("Ajuste por movimientos solo en el banco", `${plural(r.solo_banco, "movimiento", "movimientos")} que faltan en el libro`, pesosConSigno(-pendientesBanco)),
+    filaEstado("Ajuste por movimientos solo en el libro", `${plural(r.solo_libro, "movimiento", "movimientos")} que el banco aún no refleja`, pesosConSigno(pendientesLibro)),
+    filaEstado("Neto según el libro", `Suma de ${plural(r.movimientos_libro, "movimiento", "movimientos")} del libro`, pesos(r.total_libro), "libro__fila--total")
+  );
+
+  const veredicto = document.getElementById("veredicto");
+  const cierre = document.getElementById("cierre");
+  if (!cuadra) {
+    veredicto.textContent = "Hay una diferencia sin explicar";
+    cierre.textContent = "Los pendientes no explican toda la diferencia. Revisa que los archivos sean del mismo período.";
+  } else if (pendientes === 0) {
+    veredicto.textContent = "Banco y libro coinciden";
+    cierre.textContent = "Todos los movimientos están conciliados. No hay nada que registrar.";
   } else {
-    cuadra.textContent = "No cuadra: revisa los datos";
-    cuadra.className = "indicador__detalle no-cuadra";
+    veredicto.textContent = "La diferencia está explicada";
+    cierre.textContent = `La diferencia de ${pesos(r.diferencia)} entre banco y libro se explica por ${plural(pendientes, "movimiento pendiente", "movimientos pendientes")}.`;
   }
+  veredicto.classList.toggle("descuadre", !cuadra);
+  cierre.classList.toggle("descuadre", !cuadra);
+}
 
-  for (const nombre of Object.keys(COLUMNAS)) {
-    document.getElementById(`cont-${nombre}`).textContent = datos[nombre].length;
+function dibujarRayas(idContenedor, conciliados, pendientes, nombre) {
+  const contenedor = document.getElementById(idContenedor);
+  const total = conciliados + pendientes;
+  const rayas = [];
+  for (let i = 0; i < total; i++) {
+    const raya = document.createElement("span");
+    raya.className = i < conciliados ? "raya" : "raya raya--pendiente";
+    raya.style.animationDelay = `${i * 22}ms`;
+    rayas.push(raya);
   }
+  contenedor.classList.remove("animar");
+  contenedor.replaceChildren(...rayas);
+  void contenedor.offsetWidth; // reinicia la animación en cada resultado
+  contenedor.classList.add("animar");
+  contenedor.setAttribute("aria-label", `${nombre}: ${conciliados} de ${total} movimientos conciliados`);
+}
 
-  mostrarSugerencias(datos.sugerencias);
-  cambiarTabla(tablaActiva);
-  seccionResultados.hidden = false;
-  seccionResultados.scrollIntoView({ behavior: "smooth", block: "start" });
+function mostrarConteo(datos) {
+  const r = datos.resumen;
+  const porcentajeLibro = r.movimientos_libro ? Math.round((1000 * r.conciliados) / r.movimientos_libro) / 10 : 0;
+  document.getElementById("conteo-banco-texto").textContent =
+    `${r.conciliados} de ${r.movimientos_banco} (${r.porcentaje_conciliado.toLocaleString("es-CL")} %)`;
+  document.getElementById("conteo-libro-texto").textContent =
+    `${r.conciliados} de ${r.movimientos_libro} (${porcentajeLibro.toLocaleString("es-CL")} %)`;
+  dibujarRayas("rayas-banco", r.conciliados, r.solo_banco, "Banco");
+  dibujarRayas("rayas-libro", r.conciliados, r.solo_libro, "Libro");
+
+  document.getElementById("cifra-conciliados").textContent = r.conciliados;
+  document.getElementById("cifra-banco").textContent = r.solo_banco;
+  document.getElementById("cifra-libro").textContent = r.solo_libro;
+  const revisar = document.getElementById("cifra-revisar");
+  revisar.textContent = r.sugerencias;
+  revisar.classList.toggle("con-datos", r.sugerencias > 0);
 }
 
 function mostrarSugerencias(sugerencias) {
@@ -225,24 +317,70 @@ function mostrarSugerencias(sugerencias) {
   }
   const titulo = document.createElement("strong");
   titulo.textContent = sugerencias.length === 1
-    ? "1 posible error de digitación"
-    : `${sugerencias.length} posibles errores de digitación`;
-  const lista = document.createElement("ul");
+    ? "Revisa un posible error de digitación"
+    : `Revisa ${sugerencias.length} posibles errores de digitación`;
+  caja.appendChild(titulo);
   for (const s of sugerencias) {
-    const item = document.createElement("li");
     const tipo = s.monto_banco < 0 ? "un pago" : "un ingreso";
-    item.textContent = `${fechaChilena(s.fecha_banco)}: el banco registra ${tipo} de ${pesos(Math.abs(s.monto_banco))} y el libro de ${pesos(Math.abs(s.monto_libro))} (diferencia de ${pesos(Math.abs(s.diferencia))}). Revisa si es un error de digitación.`;
-    lista.appendChild(item);
+    const linea = document.createElement("p");
+    linea.textContent = `El ${fechaLarga(s.fecha_banco)} el banco registra ${tipo} de ${pesos(Math.abs(s.monto_banco))} y el libro de ${pesos(Math.abs(s.monto_libro))}. La diferencia es de ${pesos(Math.abs(s.diferencia))}.`;
+    caja.appendChild(linea);
   }
-  caja.append(titulo, lista);
   caja.hidden = false;
 }
+
+function mostrarResultado(datos) {
+  document.getElementById("periodo").textContent = periodo(datos);
+  mostrarEstado(datos);
+  mostrarConteo(datos);
+  mostrarSugerencias(datos.sugerencias);
+
+  for (const nombre of Object.keys(COLUMNAS)) {
+    const cuenta = document.getElementById(`cuenta-${nombre}`);
+    cuenta.textContent = datos[nombre].length;
+    cuenta.classList.toggle("con-datos", datos[nombre].length > 0);
+  }
+
+  buscador.value = "";
+  cambiarTabla(tablaActiva);
+  seccionResultados.hidden = false;
+  const movimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  seccionResultados.scrollIntoView({ behavior: movimiento, block: "start" });
+}
+
+// ---------- Tabla con pestañas y buscador ----------
 
 function crearCelda(etiqueta, texto, clase) {
   const celda = document.createElement(etiqueta);
   celda.textContent = texto; // textContent evita inyectar HTML desde los archivos
   if (clase) celda.className = clase;
   return celda;
+}
+
+function celdaDesfase(dias) {
+  const celda = document.createElement("td");
+  const etiqueta = document.createElement("span");
+  etiqueta.className = dias === 0 ? "desfase desfase--mismo" : "desfase";
+  etiqueta.textContent = dias === 0 ? "Mismo día" : plural(dias, "día", "días");
+  celda.appendChild(etiqueta);
+  return celda;
+}
+
+// "Ferretería" y "ferreteria" deben encontrarse igual: se comparan sin tildes.
+function sinTildes(texto) {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function coincideConBusqueda(fila, texto) {
+  if (!texto) return true;
+  const buscado = sinTildes(texto);
+  const soloDigitos = texto.replace(/\D/g, "");
+  return Object.values(fila).some((valor) => {
+    if (typeof valor === "number") {
+      return soloDigitos !== "" && String(Math.abs(valor)).includes(soloDigitos);
+    }
+    return sinTildes(String(valor)).includes(buscado);
+  });
 }
 
 function cambiarTabla(nombre) {
@@ -253,23 +391,30 @@ function cambiarTabla(nombre) {
     pestana.setAttribute("aria-selected", activa);
   });
   document.getElementById("explicacion").textContent = EXPLICACIONES[nombre];
+  dibujarTabla();
+}
 
-  const tabla = document.getElementById("tabla");
-  const columnas = COLUMNAS[nombre];
-  const filas = ultimoResultado ? ultimoResultado[nombre] : [];
+function dibujarTabla() {
+  const columnas = COLUMNAS[tablaActiva];
+  const texto = buscador.value.trim().toLowerCase();
+  const todas = ultimoResultado ? ultimoResultado[tablaActiva] : [];
+  const filas = todas.filter((fila) => coincideConBusqueda(fila, texto));
 
   const encabezado = document.createElement("thead");
   const filaTitulos = document.createElement("tr");
   for (const columna of columnas) {
-    const clase = columna.tipo === "monto" || columna.tipo === "numero" ? "num" : "";
-    filaTitulos.appendChild(crearCelda("th", columna.titulo, clase));
+    const clases = [];
+    if (columna.tipo === "monto") clases.push("num");
+    if (columna.separador) clases.push("separador");
+    filaTitulos.appendChild(crearCelda("th", columna.titulo, clases.join(" ")));
   }
   encabezado.appendChild(filaTitulos);
 
   const cuerpo = document.createElement("tbody");
   if (filas.length === 0) {
     const fila = document.createElement("tr");
-    const celda = crearCelda("td", "No hay movimientos en esta tabla.", "vacia");
+    const vacio = todas.length === 0 ? "No hay movimientos en esta tabla." : "Ningún movimiento coincide con la búsqueda.";
+    const celda = crearCelda("td", vacio, "vacia");
     celda.colSpan = columnas.length;
     fila.appendChild(celda);
     cuerpo.appendChild(fila);
@@ -278,21 +423,25 @@ function cambiarTabla(nombre) {
     const fila = document.createElement("tr");
     for (const columna of columnas) {
       const valor = datosFila[columna.clave];
+      let celda;
       if (columna.tipo === "fecha") {
-        fila.appendChild(crearCelda("td", fechaChilena(valor), "fecha"));
+        celda = crearCelda("td", fechaCorta(valor), "fecha");
       } else if (columna.tipo === "monto") {
-        fila.appendChild(crearCelda("td", pesos(valor), valor < 0 ? "num negativo" : "num positivo"));
-      } else if (columna.tipo === "numero") {
-        fila.appendChild(crearCelda("td", valor, "num"));
+        celda = crearCelda("td", pesos(valor), valor < 0 ? "num negativo" : "num");
+      } else if (columna.tipo === "desfase") {
+        celda = celdaDesfase(valor);
       } else {
-        fila.appendChild(crearCelda("td", valor));
+        celda = crearCelda("td", valor);
       }
+      if (columna.separador) celda.classList.add("separador");
+      fila.appendChild(celda);
     }
     cuerpo.appendChild(fila);
   }
-  tabla.replaceChildren(encabezado, cuerpo);
+  document.getElementById("tabla").replaceChildren(encabezado, cuerpo);
 }
 
 document.querySelectorAll(".pestana").forEach((pestana) => {
   pestana.addEventListener("click", () => cambiarTabla(pestana.dataset.tabla));
 });
+buscador.addEventListener("input", dibujarTabla);

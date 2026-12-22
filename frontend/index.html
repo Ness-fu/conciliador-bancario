@@ -4,122 +4,159 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Conciliador bancario</title>
-  <meta name="description" content="Cruza la cartola del banco con el libro contable y encuentra las diferencias en segundos.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d4e89'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <meta name="description" content="Cruza la cartola del banco con el libro contable y explica de dónde sale la diferencia.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23172A45'/><path d='M9 12h14M9 18h14M9 21h14' stroke='white' stroke-width='2.2' stroke-linecap='round'/></svg>">
+  <link rel="preload" href="fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/estilos.css">
 </head>
 <body>
-  <header class="cabecera">
-    <div class="contenedor cabecera__fila">
-      <div class="marca">
-        <span class="marca__logo" aria-hidden="true">✓</span>
-        <span class="marca__nombre">Conciliador bancario</span>
-      </div>
-      <a class="cabecera__enlace" href="/docs" target="_blank" rel="noopener">Documentación de la API</a>
+  <header class="barra">
+    <div class="contenedor barra__fila">
+      <a class="marca" href="/" aria-label="Conciliador bancario, inicio">
+        <svg class="marca__icono" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="currentColor"/>
+          <path d="M9 12h14M9 18h14M9 21h14" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <span>Conciliador</span>
+      </a>
+      <nav class="barra__enlaces" aria-label="Enlaces">
+        <a href="/docs" target="_blank" rel="noopener">API</a>
+        <a href="https://github.com/Ness-fu/conciliador-bancario" target="_blank" rel="noopener">Código</a>
+      </nav>
     </div>
   </header>
 
   <main class="contenedor">
-    <section class="intro">
-      <h1>Cuadra el banco con tu contabilidad en segundos</h1>
-      <p>Sube la cartola del banco y el libro contable del mes. La herramienta cruza los movimientos, te muestra cuáles calzan y explica de dónde sale la diferencia.</p>
-    </section>
-
-    <section class="tarjeta" aria-labelledby="titulo-archivos">
-      <h2 id="titulo-archivos">1. Sube tus archivos</h2>
-
-      <form id="formulario" class="formulario" novalidate>
-        <div class="archivos">
-          <label class="zona" id="zona-banco">
-            <input type="file" id="archivo-banco" name="banco" accept=".csv,.xlsx,.xls">
-            <span class="zona__titulo">Cartola del banco</span>
-            <span class="zona__nombre" id="nombre-banco">Arrastra o elige un archivo .csv o .xlsx</span>
-          </label>
-
-          <label class="zona" id="zona-libro">
-            <input type="file" id="archivo-libro" name="libro" accept=".csv,.xlsx,.xls">
-            <span class="zona__titulo">Libro contable</span>
-            <span class="zona__nombre" id="nombre-libro">Arrastra o elige un archivo .csv o .xlsx</span>
-          </label>
-        </div>
-
-        <div class="opciones">
-          <label for="tolerancia" class="opciones__etiqueta">Días de tolerancia</label>
-          <select id="tolerancia" name="tolerancia_dias">
-            <option value="0">0 días (misma fecha)</option>
-            <option value="1">1 día</option>
-            <option value="2">2 días</option>
-            <option value="3" selected>3 días (recomendado)</option>
-            <option value="5">5 días</option>
-            <option value="7">7 días</option>
-          </select>
-          <p class="opciones__ayuda">Cuánto puede tardar el banco en reflejar un movimiento, por ejemplo un cheque que se cobra días después.</p>
-        </div>
-
-        <div class="acciones">
-          <button type="submit" class="boton boton--principal" id="boton-conciliar">Conciliar</button>
-          <button type="button" class="boton boton--secundario" id="boton-ejemplo">Probar con datos de ejemplo</button>
-        </div>
-
-        <p class="nota">
-          Formato aceptado: columnas <strong>Fecha</strong>, <strong>Descripción</strong> (o Glosa) y <strong>Monto</strong>, o bien <strong>Cargos</strong> y <strong>Abonos</strong>.
-          Descarga los archivos de ejemplo:
-          <a href="/datos-ejemplo/cartola_banco_octubre.csv" download>cartola</a> ·
-          <a href="/datos-ejemplo/libro_contable_octubre.csv" download>libro contable</a>.
-          Los archivos se procesan y no se guardan en el servidor.
-        </p>
-      </form>
-
-      <div id="mensaje" class="mensaje" role="alert" hidden></div>
-    </section>
-
-    <section id="resultados" class="resultados" aria-labelledby="titulo-resultados" hidden>
-      <div class="resultados__cabecera">
-        <h2 id="titulo-resultados">2. Resultado</h2>
-        <button type="button" class="boton boton--secundario" id="boton-excel">Descargar Excel</button>
+    <section class="portada" aria-labelledby="titulo">
+      <div class="portada__texto">
+        <h1 id="titulo">¿Cuadra el banco con tu contabilidad?</h1>
+        <p class="portada__bajada">Sube la cartola y el libro contable del mes. El conciliador cruza cada movimiento, te muestra qué calza y explica de dónde sale la diferencia.</p>
+        <ol class="pasos">
+          <li><span><strong>Sube</strong> la cartola y el libro en CSV o Excel.</span></li>
+          <li><span><strong>Cruza</strong> montos iguales con fechas cercanas.</span></li>
+          <li><span><strong>Revisa</strong> solo lo que no calzó.</span></li>
+        </ol>
       </div>
 
-      <div class="indicadores">
-        <article class="indicador indicador--ok">
-          <span class="indicador__etiqueta">Conciliados</span>
-          <span class="indicador__valor" id="ind-conciliados">–</span>
-          <span class="indicador__detalle" id="ind-porcentaje"></span>
+      <form id="formulario" class="panel carga" novalidate>
+        <h2 class="panel__titulo">Archivos del mes</h2>
+
+        <label class="ranura" id="ranura-banco">
+          <input type="file" id="archivo-banco" name="banco" accept=".csv,.xlsx,.xls">
+          <svg class="ranura__icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5 12 5l8 4.5M5.5 10v7M9.5 10v7M14.5 10v7M18.5 10v7M4 19h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="ranura__texto">
+            <span class="ranura__titulo">Cartola del banco</span>
+            <span class="ranura__detalle" id="detalle-banco">Arrastra el archivo aquí o haz clic para elegirlo</span>
+          </span>
+          <span class="ranura__estado" aria-hidden="true"></span>
+        </label>
+
+        <label class="ranura" id="ranura-libro">
+          <input type="file" id="archivo-libro" name="libro" accept=".csv,.xlsx,.xls">
+          <svg class="ranura__icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 13h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="ranura__texto">
+            <span class="ranura__titulo">Libro contable</span>
+            <span class="ranura__detalle" id="detalle-libro">Arrastra el archivo aquí o haz clic para elegirlo</span>
+          </span>
+          <span class="ranura__estado" aria-hidden="true"></span>
+        </label>
+
+        <fieldset class="tolerancia">
+          <legend>Días de tolerancia</legend>
+          <div class="segmentos">
+            <label><input type="radio" name="tolerancia" value="0"><span>0</span></label>
+            <label><input type="radio" name="tolerancia" value="1"><span>1</span></label>
+            <label><input type="radio" name="tolerancia" value="2"><span>2</span></label>
+            <label><input type="radio" name="tolerancia" value="3" checked><span>3</span></label>
+            <label><input type="radio" name="tolerancia" value="5"><span>5</span></label>
+            <label><input type="radio" name="tolerancia" value="7"><span>7</span></label>
+          </div>
+          <p class="ayuda">Cuántos días puede tardar el banco en reflejar un movimiento, como un cheque que se cobra después.</p>
+        </fieldset>
+
+        <div class="acciones">
+          <button type="submit" class="boton boton--principal" id="boton-conciliar">Conciliar archivos</button>
+          <button type="button" class="boton boton--borde" id="boton-ejemplo">Probar con el ejemplo</button>
+        </div>
+
+        <div id="mensaje" class="mensaje" role="alert" hidden></div>
+
+        <p class="nota">
+          Columnas aceptadas: Fecha, Descripción o Glosa, y Monto o bien Cargos y Abonos.
+          Descarga el ejemplo: <a href="/datos-ejemplo/cartola_banco_octubre.csv" download>cartola</a> y
+          <a href="/datos-ejemplo/libro_contable_octubre.csv" download>libro</a>.
+          Los archivos se procesan en memoria y no se guardan.
+        </p>
+      </form>
+    </section>
+
+    <section id="resultados" class="resultados" aria-labelledby="veredicto" hidden>
+      <div class="resultados__cabecera">
+        <div>
+          <p class="periodo" id="periodo"></p>
+          <h2 class="veredicto" id="veredicto"></h2>
+        </div>
+        <button type="button" class="boton boton--borde" id="boton-excel">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Descargar Excel
+        </button>
+      </div>
+
+      <div class="resultados__grilla">
+        <article class="panel estado" aria-labelledby="titulo-estado">
+          <h3 class="panel__titulo" id="titulo-estado">Estado de conciliación</h3>
+          <dl class="libro" id="estado"></dl>
+          <p class="cierre" id="cierre"></p>
         </article>
-        <article class="indicador indicador--alerta">
-          <span class="indicador__etiqueta">Solo en banco</span>
-          <span class="indicador__valor" id="ind-banco">–</span>
-          <span class="indicador__detalle">Falta registrarlos en la contabilidad</span>
-        </article>
-        <article class="indicador indicador--alerta">
-          <span class="indicador__etiqueta">Solo en libro</span>
-          <span class="indicador__valor" id="ind-libro">–</span>
-          <span class="indicador__detalle">El banco aún no los refleja</span>
-        </article>
-        <article class="indicador">
-          <span class="indicador__etiqueta">Diferencia banco − libro</span>
-          <span class="indicador__valor" id="ind-diferencia">–</span>
-          <span class="indicador__detalle" id="ind-cuadra"></span>
+
+        <article class="panel conteo" aria-labelledby="titulo-conteo">
+          <h3 class="panel__titulo" id="titulo-conteo">Movimientos conciliados</h3>
+          <div class="conteo__fila">
+            <div class="conteo__cabecera"><span>Banco</span><span id="conteo-banco-texto"></span></div>
+            <div class="rayas" id="rayas-banco" role="img"></div>
+          </div>
+          <div class="conteo__fila">
+            <div class="conteo__cabecera"><span>Libro</span><span id="conteo-libro-texto"></span></div>
+            <div class="rayas" id="rayas-libro" role="img"></div>
+          </div>
+          <dl class="cifras">
+            <div><dt>Conciliados</dt><dd id="cifra-conciliados"></dd></div>
+            <div><dt>Solo en banco</dt><dd id="cifra-banco"></dd></div>
+            <div><dt>Solo en libro</dt><dd id="cifra-libro"></dd></div>
+            <div><dt>Por revisar</dt><dd id="cifra-revisar"></dd></div>
+          </dl>
+          <ul class="leyenda">
+            <li><span class="punto punto--ok"></span>Conciliado</li>
+            <li><span class="punto punto--pendiente"></span>Pendiente</li>
+          </ul>
         </article>
       </div>
 
       <div id="sugerencias" class="aviso" hidden></div>
 
-      <div class="pestanas" role="tablist" aria-label="Tablas del resultado">
-        <button type="button" role="tab" class="pestana activa" data-tabla="conciliados" aria-selected="true">Conciliados <span class="contador" id="cont-conciliados"></span></button>
-        <button type="button" role="tab" class="pestana" data-tabla="solo_banco" aria-selected="false">Solo en banco <span class="contador" id="cont-solo_banco"></span></button>
-        <button type="button" role="tab" class="pestana" data-tabla="solo_libro" aria-selected="false">Solo en libro <span class="contador" id="cont-solo_libro"></span></button>
-        <button type="button" role="tab" class="pestana" data-tabla="sugerencias" aria-selected="false">Posibles errores <span class="contador" id="cont-sugerencias"></span></button>
-      </div>
-
-      <p class="explicacion" id="explicacion"></p>
-      <div class="tabla-contenedor">
-        <table class="tabla" id="tabla"></table>
+      <div class="panel detalle">
+        <div class="detalle__barra">
+          <div class="pestanas" role="tablist" aria-label="Detalle de movimientos">
+            <button type="button" role="tab" class="pestana activa" data-tabla="conciliados" aria-selected="true">Conciliados <span class="cuenta" id="cuenta-conciliados"></span></button>
+            <button type="button" role="tab" class="pestana" data-tabla="solo_banco" aria-selected="false">Solo en banco <span class="cuenta" id="cuenta-solo_banco"></span></button>
+            <button type="button" role="tab" class="pestana" data-tabla="solo_libro" aria-selected="false">Solo en libro <span class="cuenta" id="cuenta-solo_libro"></span></button>
+            <button type="button" role="tab" class="pestana" data-tabla="sugerencias" aria-selected="false">Por revisar <span class="cuenta" id="cuenta-sugerencias"></span></button>
+          </div>
+          <label class="buscador">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m13.2 13.2 3.3 3.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <input type="search" id="buscar" placeholder="Buscar descripción o monto" aria-label="Buscar en la tabla">
+          </label>
+        </div>
+        <p class="explicacion" id="explicacion"></p>
+        <div class="tabla-marco">
+          <table class="tabla" id="tabla"></table>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="pie">
-    <div class="contenedor">Proyecto de portafolio · Python, FastAPI, pandas y JavaScript · Datos de ejemplo ficticios</div>
+    <div class="contenedor">Proyecto de portafolio de Sebastián Fuentes Abarca. Los datos de ejemplo son ficticios.</div>
   </footer>
 
   <script src="js/app.js"></script>
