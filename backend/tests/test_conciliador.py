@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.conciliador import conciliar, sugerir_coincidencias
+from app.conciliador import _palabras, conciliar, sugerir_coincidencias
 from app.lectores import leer_movimientos, normalizar_fecha, normalizar_monto
 
 DATOS = Path(__file__).resolve().parents[2] / "datos_ejemplo"
@@ -112,6 +112,41 @@ def test_montos_repetidos_se_usan_una_sola_vez():
         ("TRANSF BAZAR", "Factura 1024"),
         ("TRANSF COMERCIAL NORTE", "Factura 1023"),
     }
+
+
+def test_palabras_ignora_tildes_mayusculas_y_genericas():
+    assert _palabras("TRANSF A JUAN PEREZ") == {"juan", "perez"}
+    assert _palabras("Remuneración octubre J. Pérez") == {"remuneracion", "octubre", "perez"}
+    assert _palabras("Cheque 004512 arriendo") == {"cheque", "004512", "arriendo"}
+
+
+def test_desempata_por_descripcion_sin_importar_el_orden_de_las_filas():
+    # Mismo monto y mismo día: sin desempate, ganaba el orden de las filas.
+    banco = movimientos([
+        ("2026-10-09", "TRANSF A JUAN PEREZ", -750000),
+        ("2026-10-09", "TRANSF A MARIA ROJAS", -750000),
+    ])
+    libro = movimientos([
+        ("2026-10-09", "Remuneración octubre M. Rojas", -750000),
+        ("2026-10-09", "Remuneración octubre J. Pérez", -750000),
+    ])
+    pares = conciliar(banco, libro)["conciliados"]
+
+    assert set(zip(pares["descripcion_banco"], pares["descripcion_libro"], strict=True)) == {
+        ("TRANSF A JUAN PEREZ", "Remuneración octubre J. Pérez"),
+        ("TRANSF A MARIA ROJAS", "Remuneración octubre M. Rojas"),
+    }
+
+
+def test_la_fecha_pesa_mas_que_la_descripcion():
+    banco = movimientos([("2026-10-09", "TRANSF A JUAN PEREZ", -750000)])
+    libro = movimientos([
+        ("2026-10-11", "Remuneración J. Pérez", -750000),
+        ("2026-10-09", "Anticipo honorarios", -750000),
+    ])
+    pares = conciliar(banco, libro)["conciliados"]
+
+    assert list(pares["descripcion_libro"]) == ["Anticipo honorarios"]
 
 
 def test_sin_coincidencias():
