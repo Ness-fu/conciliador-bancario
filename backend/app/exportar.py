@@ -6,13 +6,14 @@ import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-TABLAS = ["conciliados", "solo_banco", "solo_libro", "sugerencias"]
+TABLAS = ["conciliados", "solo_banco", "solo_libro", "sugerencias", "agrupaciones"]
 
 HOJAS = {
     "conciliados": "Conciliados",
     "solo_banco": "Solo en banco",
     "solo_libro": "Solo en libro",
     "sugerencias": "Posibles errores",
+    "agrupaciones": "Posibles agrupaciones",
 }
 
 ENCABEZADOS = {
@@ -27,6 +28,8 @@ ENCABEZADOS = {
     "monto_banco": "Monto banco",
     "monto_libro": "Monto libro",
     "diferencia": "Diferencia",
+    "grupo": "Grupo",
+    "origen": "Origen",
 }
 
 ETIQUETAS_RESUMEN = {
@@ -36,6 +39,7 @@ ETIQUETAS_RESUMEN = {
     "solo_banco": "Solo en banco",
     "solo_libro": "Solo en libro",
     "sugerencias": "Posibles errores de digitación",
+    "agrupaciones": "Posibles agrupaciones",
     "porcentaje_conciliado": "% del banco conciliado",
     "total_banco": "Total banco",
     "total_libro": "Total libro",
