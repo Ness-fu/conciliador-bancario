@@ -38,7 +38,7 @@ flowchart LR
 
 ## Tecnologías
 
-**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (37 tests), GitHub Actions · **Despliegue:** Docker
+**Backend:** Python 3.12, FastAPI, pandas, openpyxl · **Frontend:** HTML, CSS y JavaScript sin frameworks · **Calidad:** pytest (37 tests, cobertura mínima 90 %), ruff, GitHub Actions · **Despliegue:** Docker
 
 ## Ejecutarlo en local
 
@@ -59,6 +59,8 @@ Otros comandos útiles:
 
 ```bash
 python -m pytest            # corre los tests
+python -m pytest --cov=app  # tests con reporte de cobertura
+ruff check .                # revisa el estilo y errores comunes del código
 python ejecutar_ejemplo.py  # muestra la conciliación de ejemplo en la terminal
 ```
 

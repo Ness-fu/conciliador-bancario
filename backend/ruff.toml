@@ -1,0 +1,6 @@
+target-version = "py312"
+
+[lint]
+# FastAPI declara los archivos subidos con File(...) en los parámetros:
+# es su forma documentada, no el error que B008 busca.
+ignore = ["B008"]

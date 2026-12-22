@@ -6,3 +6,5 @@
 backend/tests
 docs
 *.md
+**/.coverage
+**/.ruff_cache

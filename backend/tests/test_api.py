@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-import app.main as main
+from app import main
 from app.main import app
 
 DATOS = Path(__file__).resolve().parents[2] / "datos_ejemplo"
